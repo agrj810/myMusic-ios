@@ -4,21 +4,21 @@
 
 - 上游：`mytv-android/myMusic`（Android，Jetpack Compose / Material 3 Expressive，AGPL-3.0）
 - 本仓库：`myMusic-ios`（iOS 16.0+，SwiftUI + AVFoundation）
-- 参考：`Wow-CaiCai/Coda` / `agrj810/Coda` 的 iOS 工程组织、CarPlay 模板与系统集成思路（仅参考架构，未复制其 UI 或资源）
+- 参考：`Wow-CaiCai/Coda` / `agrj810/Coda` 的 iOS 工程组织、音源 Provider 与 CarPlay 模板
 - 上游 fork：`agrj810/myMusic`
 
 ## 当前构建
 
 GitHub Actions 在 `macos-15-intel` 上使用 Xcode 16.4 / iPhoneOS 18.5 SDK 编译，产物是**未签名 IPA**：
 
-- IPA：[`ci/myMusic.ipa`](https://github.com/agrj810/myMusic-ios/raw/main/ci/myMusic.ipa)
-- 构建日志：[`ci/build.log`](https://github.com/agrj810/myMusic-ios/blob/main/ci/build.log)
-- 构建状态：[`ci/status.txt`](https://github.com/agrj810/myMusic-ios/blob/main/ci/status.txt)
-- Release：[`ios-v1.1.0`](https://github.com/agrj810/myMusic-ios/releases/tag/ios-v1.1.0)
+- Release：[`ios-v1.2.0`](https://github.com/agrj810/myMusic-ios/releases/tag/ios-v1.2.0)
+- IPA：[`myMusic-fullport.ipa`](https://github.com/agrj810/myMusic-ios/releases/download/ios-v1.2.0/myMusic-fullport.ipa)
+- 构建记录：[`Selfhost Full Port Build 1.4`](https://github.com/agrj810/myMusic-ios/actions/runs/48062882349)
+- 本地副本：`dist/myMusic-ios-1.2.0-unsigned.ipa`
 
 ```text
 bundle id : com.github.mytv.music.ios
-version   : 1.1.0 (2)
+version   : 1.2.0 (3)
 minimum   : iOS 16.0
 arch      : arm64
 signing   : unsigned
@@ -26,64 +26,61 @@ signing   : unsigned
 
 > 未签名 IPA 不能直接双击安装。TrollStore 可直接装；AltStore / Sideloadly 需要自备 Apple ID；Xcode 打开工程选自己的 Team 也可真机运行。
 
-## 这次新增：CarPlay
+## 这一版覆盖的功能
 
-新增了 `MyMusic/CarPlay/CarPlaySupport.swift`，没有另起播放器，CarPlay 与手机端共用同一个 `AppModel` / `AudioPlayer`：
+### 音源与聚合
 
-- `CPTemplateApplicationSceneDelegate` 生命周期桥接
-- `CPTabBarTemplate` 三个车机页签：**榜单 / 歌单 / 我的**
-- 榜单、推荐歌单、自建歌单、喜欢、最近播放、下载、本地歌单均可浏览
-- 歌单详情支持“播放全部”和单曲点播；点歌后跳转系统 `CPNowPlayingTemplate`
-- 手机端正在播放/切歌状态与车机列表共享，不在车机上维护第二套队列
+- 18 个上游音源入口已注册到“音乐源”设置页，可单独启停。
+- 已落地的 10 个：网易云、MHub（music.op.wiki）、QQ / Apple Music / Bilibili / YouTube Music（通过 MHub 平台包装）、酷我、酷狗、咪咕、Subsonic。
+- 网易云：搜索分页、歌单/专辑/歌手搜索、榜单、歌单详情、推荐歌单、分类、链接解析、取流、音质、LRC 歌词、扫码登录、账号资料、歌曲评论。
+- 酷我：搜索、320k 取流、歌词、歌单/专辑/歌手搜索、专辑曲目与详情、链接解析。
+- 咪咕：搜索、HQ 320k 取流、歌词、专辑/歌手搜索、专辑曲目与详情。
+- 酷狗：搜索、KRC 歌词解码、歌单/专辑/歌手搜索；受版权限制时返回空 `url`，交给自动换源。
+- Subsonic / Navidrome / Airsonic：`search3`、`stream`、`getLyrics`、`getAlbum`、`getPlaylist`、`getCoverArt`。
+- 聚合搜索：多源结果合并、同曲去重；播放失败按优先级自动换源，网易云无版权时可切到 tencent / 酷我等源。
+- 播放音质选择：自动 / 标准 / 高 / 无损，按源实际能力请求。
 
-**重要限制：** CarPlay 音频能力使用受限 entitlement `com.apple.developer.carplay-audio`，必须向 Apple 单独申请 CarPlay Audio 权限，并在开发者后台为 App ID 启用后重新生成描述文件。未签名 IPA 或没有该权限的签名构建，车机不会显示本 App，代码编译通过 ≠ CarPlay 真机可用。配置步骤见 [`docs/carplay.md`](docs/carplay.md)。
+### 界面与资料库
 
-## 界面
+- 四个主入口：榜单、歌单、搜索、我的；播放页、全屏歌词、队列、详情页。
+- 歌单 / 专辑 / 歌手详情；专辑优先 `albumDetail`，歌手优先 `artistSongs`。
+- 歌单多选：全选、批量下载、批量加入自建歌单。
+- 海报墙：三列封面网格，点封面从该首开始播。
+- 歌曲评论页（网易云）。
+- 网易云扫码登录（二维码状态轮询 801/802/803/800）、手动 Cookie、Subsonic 服务器配置。
+- 喜欢、最近播放、自建歌单、下载（下载走同一个自动换源解析器）。
+- 本地音乐扫描、ID3 标签/内嵌封面、同名 `.lrc`。
+- 睡眠定时：关闭 / 15 / 30 / 45 / 60 / 90 分钟。
+- WebDAV 音乐库同步：`mymusic.library` v3 兼容 JSON，上传 / 合并 / 云端覆盖本机。
+- 歌词动效开关：当前行渐变、发光、缩放。
 
-保留 Android 版的四个入口与整体视觉：
+### iOS 系统能力
 
-- **榜单**：42pt 大标题、网易云音源胶囊、172×212 圆角轮播卡、榜首大卡、更多榜单横滑
-- **歌单**：推荐 / 分类 / 听歌模式三档、编辑推荐大卡、双列歌单卡
-- **搜索**：单曲 / 歌单 / 专辑 / 歌手四类、搜索历史、空结果
-- **我的**：Bento 统计卡、本地音乐、自建歌单、设置入口
-- **播放页**：模糊封面背景、9/12 瓣 Cookie 封面、两行歌词、4 秒自动隐藏控件、上滑关闭
-- **全屏歌词**：随距离淡出、点行跳转、译文
-- **底部**：迷你播放器（2.5pt 进度线）+ 悬浮/通栏导航；iPad 为左侧导航 + 右侧播放窗格
+- AVPlayer 后台播放、锁屏信息、远程控制、中断与耳机拔出处理。
+- 文件 App 共享 Documents；本地导入。
+- iPhone / iPad 自适应。
+- CarPlay 模板层：榜单 / 歌单 / 我的 + Now Playing，与手机端共用 `AppModel` / `AudioPlayer`。
 
-品牌种子色沿用上游 `BrandSeed = #006B5F`；Material 3 调色板用“色相不变、明度分层”的方式近似，不引入第三方颜色库。
+**CarPlay 限制：** `com.apple.developer.carplay-audio` 是 Apple 按 App ID 单独审批的受限 entitlement。未签名 IPA 或没有该权限的签名构建，车机不会显示本 App；代码编译通过 ≠ CarPlay 真机可用。配置见 [`docs/carplay.md`](docs/carplay.md)。
 
-## 已实现
+## 与上游的差距
 
-- 网易云榜单、歌单详情、推荐歌单、歌单分类、综合搜索（单曲/歌单/专辑/歌手）
-- LRC 歌词解析（offset、多时间标签、译文合并）、当前行二分查找
-- AVPlayer 播放、进度拖拽、上一首/下一首、顺序/单曲/随机
-- 后台播放、锁屏信息、远程控制（播放/暂停/切歌/进度）、中断与耳机拔出处理
-- 喜欢、最近播放、自建歌单、下载到本机（JSON 持久化）
-- 本地音乐扫描（Documents/Music、Documents/Downloads），读 ID3 标签、内嵌封面、同名 `.lrc`
-- 封面取色 → 主题种子色，播放页固定深色 + 鲜艳强调色
-- iPhone / iPad 自适应布局
-- 「文件」App 共享 Documents 目录（`UIFileSharingEnabled`）
-- CarPlay 模板层（榜单/歌单/我的 + Now Playing），需 Apple 授权后真机生效
+这不是 100% 功能对齐的完成版。上游 479 个 Kotlin 文件、约 23.7 万行，当前 iOS 版已覆盖主界面、播放/歌词/资料库、10 个可用音源、自动换源、登录、评论、多选、海报墙、睡眠定时和 WebDAV 同步；仍未完成：
 
-## 尚未实现（与上游的差距）
+- 8 个音源仍是占位：JOOX、千千、5sing、Jamendo、Spotify、汽水音乐、云听、洛雪自定义源。
+- QQ / Apple Music / Bilibili / YouTube Music 目前是 MHub 包装，不是各自原生协议。
+- 酷狗取流受版权限制，依赖换源；网易云专辑曲目接口仍返回 `-462`。
+- 账号侧只完成网易云扫码登录与 Subsonic 配置；QQ/酷狗/汽水扫码、平台收藏写入、云盘上传未接入。
+- 未完成：K 歌、均衡器、逐字歌词/罗马音/多套歌词动画模板、歌词分享卡片、词幕/SuperLyric、桌面小组件、Apple Watch、TV/折叠屏布局。
+- CarPlay 仅模板层，未做带 entitlement 的真机/车机验证。
 
-这些在 Android 版存在，iOS 版这次没有做；界面上会给出“尚未接入”的提示，不会假装可用：
-
-- QQ 音乐、酷狗、酷我、咪咕、Apple Music、YouTube Music 等其它音源（`SourceCatalog` 已留入口，但只有网易云 Provider 落地）
-- 账号登录、云端歌单同步（GitHub Gist / Gitee / WebDAV）
-- 专辑详情、歌手详情（上游接口在无登录态下分别返回 `-462` 与超时）
-- 自动换源、音质选择、均衡器、K 歌、音量增强
-- 逐字歌词、歌词动画、SuperLyric / 词幕互通、海报墙、多选
-- 私人漫游 / 心动模式 / 场景电台（依赖登录态与推荐接口）
-- 小组件、Apple Watch
-
-**这不是 100% 功能对齐的“全部移植”**：上游约 23.7 万行 Kotlin、18 个音源 Provider，当前 iOS 版是可运行的核心客户端（约 5.6 千行 Swift），先把 UI、播放、歌词、本地库、网易云链路与 CarPlay 模板做通；剩余能力仍需按模块继续补。把“全部移植”理解为“所有界面与主链路能跑 + CarPlay 可用”时，当前版本已覆盖前者，CarPlay 还差 Apple 的 entitlement 审批。
+逐项清单见 [`docs/full-port-parity.md`](docs/full-port-parity.md)，没有勾选的项就是未完成，不用“核心版”冒充“全量”。
 
 ## 构建
 
 要求：macOS + Xcode 15（或更新），iOS 16.0+ 的 iPhone / iPad。
 
-1. 推荐先按 `project.yml` 生成工程（会包含新增的 CarPlay 文件与 entitlement 配置）：
+1. 推荐先按 `project.yml` 生成工程（会包含 CarPlay 文件与 entitlement 配置）：
 
 ```bash
 brew install xcodegen
@@ -97,7 +94,7 @@ open MyMusic.xcodeproj
 
 不要改 `Info.plist` 里的 `NSAllowsArbitraryLoads`：网易云返回的播放地址与部分封面是 `http://`，去掉会直接播不了。`UIBackgroundModes = audio` 也不要删，否则退到后台就停。
 
-工程没有 Swift Package / CocoaPods 依赖。仓库里的 `.github/workflows/build-ios.yml` 会先 `xcodegen generate`，再在 `macos-15-intel` 上跑未签名 IPA，并把构建日志、IPA 和最新工程文件提交回仓库。
+工程没有 Swift Package / CocoaPods 依赖。CI 使用 `.github/workflows/selfhost-fullport-v4.yml`：下载源码包、提交源码、无签名 archive、打包 IPA、发布 Release。
 
 ## 目录
 
@@ -107,10 +104,12 @@ MyMusic/
 ├── CarPlay/             CarPlay scene delegate、三页签模板、车机点播
 ├── Core/
 │   ├── Models/          Song / PlaylistItem / Route / SettingsSection
-│   ├── Net/             NetEaseAPI、ImageStore
-│   ├── Player/          AudioPlayer（AVPlayer + 锁屏 + 后台）
+│   ├── Net/             NetEaseAPI、ProviderHTTP、ImageStore
+│   ├── Sources/         18 源注册表与 Provider 实现
+│   ├── Aggregation/     聚合搜索、播放换源
+│   ├── Player/          AudioPlayer（AVPlayer + 锁屏 + 后台 + 睡眠定时）
 │   ├── Lyrics/          LRC 解析与二分索引
-│   ├── Library/         LibraryStore（喜欢/最近/歌单/下载）、LocalLibrary
+│   ├── Library/         LibraryStore、本地扫描、WebDAV 同步
 │   └── Theme/           品牌色、M3Palette、封面取色
 ├── UI/
 │   ├── Components/      页头、歌曲行、歌单卡、迷你播放器、底部导航
@@ -118,38 +117,30 @@ MyMusic/
 │   ├── Playlists/       歌单
 │   ├── Search/          搜索
 │   ├── Library/         我的
-│   ├── Detail/          歌单/榜单详情、收藏列表、本地音乐
+│   ├── Detail/          歌单/榜单/专辑/歌手详情、评论、海报墙
 │   ├── Player/          播放页、全屏歌词、队列
-│   └── Settings/        设置
-└── Resources/           Info.plist、MyMusic.entitlements、Assets.xcassets、Music 说明
+│   └── Settings/        设置、音乐源登录、WebDAV 同步
+└── Resources/           Info.plist、MyMusic.entitlements、Assets.xcassets
 ```
 
-更细的 Android → iOS 对照、接口清单和已知坑见 [`docs/porting-notes.md`](docs/porting-notes.md)，CarPlay 配置见 [`docs/carplay.md`](docs/carplay.md)。
+更细的接口清单和已知坑见 [`docs/porting-notes.md`](docs/porting-notes.md)。
 
 ## 数据与版权
 
-- 只调用网易云网页版的公开接口，不携带登录 Cookie，不做签名破解，不绕过 VIP / 付费限制。
-- 接口不返回播放地址（VIP、下架、无版权）时，界面显示“该歌曲暂无版权或需要会员”，不会静默失败或换源。
+- 优先调用各平台网页/公开接口；需要登录的功能由用户自己扫码或填 Cookie，不做签名破解，不绕过 VIP / 付费限制。
+- 接口不返回播放地址（VIP、下架、无版权）时，按“自动换源”设置尝试其它源；全部失败才提示无源。
 - 本项目不附带任何音乐文件。用户自己放进 `Documents/Music` 的本地文件由用户自行负责版权。
 - 本项目沿用上游 **AGPL-3.0**，见 `LICENSE`。二次分发（包括上架 App Store）请遵守 AGPL 的源码开放要求。
 
 ## 与 Coda 的关系
 
-Coda 是一个已存在的 iOS 16+ SwiftUI 音乐客户端。本仓库参考了它的工程组织与 CarPlay 模板思路：
+参考了 Coda 的工程组织与系统集成思路：`AVFoundation` 播放、`MediaPlayer` 锁屏/远程控制、ATS 例外、`CPTemplateApplicationSceneDelegate` + `CPTabBarTemplate` / `CPListTemplate` / `CPNowPlayingTemplate` 的 CarPlay 结构。未复制 Coda 的 UI 或资源；各 Provider 按本项目模型重写。
 
-- `AVFoundation` 播放 + `MediaPlayer` 锁屏/远程控制
-- `UIBackgroundModes = audio`、ATS 例外、文件共享等 iOS 配置
-- `CPTemplateApplicationSceneDelegate` + `CPTabBarTemplate` / `CPListTemplate` / `CPNowPlayingTemplate` 的 CarPlay 结构
+## 后续
 
-没有复制 Coda 的源代码、资源或文案；CarPlay 连接器是按本项目的模型和播放器重写的。Coda 原仓库在 2026-12-07 因版权通知被清空，本仓库与此无关；如果后续要继续参考，请自行确认其授权状态。
-
-## Roadmap
-
-1. 用 `MusicSource` 协议把 QQ / 酷狗 / 酷我 / 咪咕接进来（各平台 Provider 的字段映射可参考上游 `data/native`）
-2. WebDAV / Gist 同步，和 Android 版共用同一份歌单 JSON 结构
-3. 逐字歌词（网易云 `yrc`）与歌词动画
-4. AVQueuePlayer + 预加载，做无缝切歌
-5. 小组件、Apple Watch；CarPlay 在拿到 entitlement 后补真机/车机测试
+1. 按 `docs/full-port-parity.md` 补齐剩余 8 个音源和原生 QQ/酷狗协议。
+2. 账号收藏写入、平台歌单、云盘、逐字歌词、K 歌、均衡器。
+3. 拿到 CarPlay Audio entitlement 后做真机车机验证。
 
 ## 致谢
 
