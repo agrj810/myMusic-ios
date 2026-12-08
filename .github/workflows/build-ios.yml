@@ -1,4 +1,4 @@
-# trigger: patch pbxproj
+# trigger: publish ipa file
 name: Build iOS IPA
 
 on:
@@ -76,6 +76,7 @@ jobs:
           cp -R "$APP_PATH" build/ipa/Payload/
           (cd build/ipa && zip -qry ../myMusic.ipa Payload)
           ls -lh build/myMusic.ipa | tee -a ci/build.log
+          cp build/myMusic.ipa ci/myMusic.ipa
 
       - name: Publish build log tail
         if: always()
@@ -114,6 +115,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: myMusic-ipa-${{ github.run_id }}
-          path: build/myMusic.ipa
+          path: |
+            build/myMusic.ipa
+            ci/myMusic.ipa
           if-no-files-found: warn
           retention-days: 14
