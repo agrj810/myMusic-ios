@@ -1,3 +1,4 @@
+# trigger: manual rerun
 name: Build iOS IPA
 
 on:
