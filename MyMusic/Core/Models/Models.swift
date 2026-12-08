@@ -208,7 +208,7 @@ struct SearchResults {
     var songs: [Song] = []
     var aggregatedSongs: [AggregatedSong] = []
     var playlists: [PlaylistItem] = []
-    var albums: [PlaylistItem] = []
+    var albums: [AlbumSummary] = []
     var artists: [PlaylistItem] = []
     var errors: [String] = []
     var searchedSources: [String] = []

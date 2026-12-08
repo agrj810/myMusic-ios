@@ -25,11 +25,11 @@ struct SettingsView: View {
         [
             SettingsEntry(section: .appearance, icon: "paintpalette", title: "外观", subtitle: "\(model.settings.colorSource.rawValue) · 柔和 · \(model.settings.appearance.rawValue)"),
             SettingsEntry(section: .player, icon: "play.circle", title: "播放页", subtitle: "封面 \(model.settings.coverPetals) 瓣 · 背景动态"),
-            SettingsEntry(section: .playback, icon: "arrow.left.arrow.right", title: "播放与换源", subtitle: "网易云 + music.op.wiki · 换源骨架"),
+            SettingsEntry(section: .playback, icon: "arrow.left.arrow.right", title: "播放与换源", subtitle: "多音源 · 自动换源与试听标记"),
             SettingsEntry(section: .sources, icon: "music.note.list", title: "音乐源", subtitle: "\(availableCount) 个可用 · 18 个已登记"),
             SettingsEntry(section: .storage, icon: "internaldrive", title: "存储", subtitle: "封面缓存与本地文件"),
             SettingsEntry(section: .sync, icon: "icloud.and.arrow.up", title: "音乐库同步", subtitle: syncConfigured ? "WebDAV · 已配置" : "WebDAV · 未配置"),
-            SettingsEntry(section: .about, icon: "info.circle", title: "关于与更新", subtitle: "myMusic iOS · 1.1.0"),
+            SettingsEntry(section: .about, icon: "info.circle", title: "关于与更新", subtitle: "myMusic iOS · 1.4.0"),
         ]
     }
 
@@ -68,10 +68,6 @@ struct SettingsView: View {
             }
         }
         .background(theme.palette.surface)
-        .task {
-            let bytes = await PlaybackCache.shared.sizeBytes()
-            playbackCacheSize = bytes > 0 ? String(format: "%.1f MB", Double(bytes) / 1_048_576) : "0 MB"
-        }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
     }
@@ -429,7 +425,7 @@ struct SettingsDetailView: View {
             .frame(maxWidth: .infinity)
 
             SettingsCard(title: "版本") {
-                InfoRow(title: "版本号", value: "1.1.0 (2)")
+                InfoRow(title: "版本号", value: "1.4.0 (5)")
                 InfoRow(title: "对应上游", value: "mytv-android/myMusic 1.1")
                 InfoRow(title: "参考项目", value: "Wow-CaiCai/Coda（iOS 16+ SwiftUI 客户端）")
             }

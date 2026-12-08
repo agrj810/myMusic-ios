@@ -296,8 +296,8 @@ final class AudioPlayer: NSObject, ObservableObject {
                 if self.restoredPosition > 0 {
                     let resumeAt = self.restoredPosition
                     self.restoredPosition = 0
-                    self.player.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600),
-                                     toleranceBefore: .zero, toleranceAfter: .zero)
+                    _ = await self.player.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600),
+                                               toleranceBefore: .zero, toleranceAfter: .zero)
                     self.position = resumeAt
                 }
                 if autoPlay {
@@ -357,8 +357,8 @@ final class AudioPlayer: NSObject, ObservableObject {
         let song = queue[index + 1]
         guard song.localPath == nil, resolvedURLs[song.id] == nil, let resolver else { return }
         Task { [weak self] in
-            guard let url = try? await resolver(song) else { return }
-            self?.resolvedURLs[song.id] = url
+            guard let track = try? await resolver(song) else { return }
+            self?.resolvedURLs[song.id] = track.url
         }
     }
 

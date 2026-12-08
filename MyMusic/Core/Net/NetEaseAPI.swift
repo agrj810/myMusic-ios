@@ -148,14 +148,13 @@ final class NetEaseAPI {
             value.albums = (result["albums"] as? [[String: Any]] ?? []).compactMap { album in
                 guard let rawID = album["id"] as? Int, let name = album["name"] as? String else { return nil }
                 let artist = (album["artist"] as? [String: Any])?["name"] as? String ?? "专辑"
-                return PlaylistItem(
+                return AlbumSummary(
                     id: "netease:album:\(rawID)",
                     name: name,
+                    source: "netease",
                     cover: album["picUrl"] as? String ?? "",
-                    trackCount: album["size"] as? Int ?? 0,
-                    playCount: 0,
-                    creator: artist,
-                    intro: ""
+                    artist: artist,
+                    trackCount: album["size"] as? Int ?? 0
                 )
             }
         case .artist:

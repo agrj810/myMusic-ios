@@ -191,7 +191,7 @@ struct SearchView: View {
                                 availability: item.bestStatus
                             ) {
                                 if let variant = item.bestVariant {
-                                    model.playSingle(variant.song)
+                                    model.play([variant.song])
                                 } else {
                                     model.showToast("这首在所有音源都没有可播放版本")
                                 }
@@ -224,8 +224,7 @@ struct SearchView: View {
                             )) {
                                 model.push(.album(item))
                             }
-                        }
-                    }
+                        }                    }
                     .padding(.horizontal, 20)
                 }
             case .artist:
@@ -332,7 +331,7 @@ struct SearchView: View {
                 do {
                     let song = try await provider.parseSong(cookie: model.cookie(for: link.source),
                                                             link: link.url)
-                    model.playSingle(song)
+                    model.play([song])
                 } catch {
                     model.showToast("链接解析失败：\(error.localizedDescription)")
                 }
