@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - .github/workflows/smoke.yml
+permissions:
+  contents: write
 jobs:
   test:
     runs-on: macos-14
