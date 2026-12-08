@@ -44,6 +44,11 @@ struct RootView: View {
                 .environmentObject(model)
                 .environment(\.appTheme, model.theme(for: systemScheme))
         }
+        .sheet(item: $model.loginTarget) { target in
+            SourceLoginView(sourceID: target.id)
+                .environmentObject(model)
+                .environment(\.appTheme, model.theme(for: systemScheme))
+        }
     }
 
     // MARK: - 手机布局
@@ -122,6 +127,10 @@ struct RootView: View {
             )
         case .localMusic:
             LocalMusicView()
+        case .album(let album):
+            AlbumDetailView(album: album)
+        case .artist(let artist):
+            ArtistDetailView(artist: artist)
         case .customPlaylist(let id):
             if let playlist = model.library.playlist(id) {
                 SongCollectionView(

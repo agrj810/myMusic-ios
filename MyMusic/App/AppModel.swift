@@ -39,6 +39,10 @@ enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+struct LoginTarget: Identifiable, Hashable {
+    var id: String
+}
+
 struct AppSettings: Codable, Equatable {
     var colorSource: ColorSource = .cover
     var appearance: AppearanceMode = .system
@@ -69,10 +73,15 @@ final class AppModel: ObservableObject {
     @Published var seedColor: Color = Brand.seed
     @Published var settings: AppSettings
     @Published var sourceID: String = "netease"
+    @Published var playbackQuality: AudioQuality = .auto
+    @Published var autoSwitchSource = true
+    @Published var loginTarget: LoginTarget?
+    @Published var accounts: [String: ProviderAccount] = [:]
     @Published var pendingAddSong: Song?
 
     let player = AudioPlayer()
     let library = LibraryStore()
+    private let playbackResolver = PlaybackResolver()
 
     private var loaded = false
     private var toastToken = UUID()
@@ -88,8 +97,23 @@ final class AppModel: ObservableObject {
         }
         searchHistory = UserDefaults.standard.stringArray(forKey: searchKey) ?? []
 
-        player.resolver = { song in
-            try await NetEaseAPI.shared.streamURL(for: song)
+        player.resolver = { [weak self] song in
+            guard let self else { throw ProviderError.unavailable }
+            let resolved = try await self.playbackResolver.resolve(
+                song: song,
+                quality: self.playbackQuality,
+                allowFallback: self.autoSwitchSource
+            )
+            guard let url = URL(string: resolved.stream.url) else { throw ProviderError.badURL }
+            return url
+        }
+        player.lyricsResolver = { song in
+            let source = SourceCatalog.canonical(song.source)
+            guard let provider = SourceRegistry.shared.provider(source) else {
+                throw ProviderError.unsupported("歌词")
+            }
+            let cookie = UserDefaults.standard.string(forKey: "myMusic.cookie.\(source)") ?? ""
+            return try await provider.lyrics(cookie: cookie, song: song)
         }
         player.onSongChange = { [weak self] song in
             guard let self else { return }
@@ -245,6 +269,46 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 2_600_000_000)
             guard let self, self.toastToken == token else { return }
             self.toastText = nil
+        }
+    }
+
+    // MARK: - 音源账号
+
+    func cookie(for source: String) -> String {
+        UserDefaults.standard.string(forKey: "myMusic.cookie.\(SourceCatalog.canonical(source))") ?? ""
+    }
+
+    func isLoggedIn(_ source: String) -> Bool {
+        !cookie(for: source).isEmpty
+    }
+
+    func startLogin(_ source: String) {
+        loginTarget = LoginTarget(id: SourceCatalog.canonical(source))
+    }
+
+    func saveCookie(_ cookie: String, for source: String) {
+        let id = SourceCatalog.canonical(source)
+        UserDefaults.standard.set(cookie, forKey: "myMusic.cookie.\(id)")
+        Task { [weak self] in
+            guard let self, let provider = SourceRegistry.shared.provider(id) else { return }
+            self.accounts[id] = try? await provider.accountInfo(cookie: cookie)
+        }
+    }
+
+    func logout(_ source: String) {
+        let id = SourceCatalog.canonical(source)
+        UserDefaults.standard.removeObject(forKey: "myMusic.cookie.\(id)")
+        accounts.removeValue(forKey: id)
+        Task { await SourceRegistry.shared.provider(id)?.logout() }
+        showToast("已退出 \(SourceCatalog.name(id))")
+    }
+
+    func refreshAccount(_ source: String) {
+        let id = SourceCatalog.canonical(source)
+        let value = cookie(for: id)
+        guard !value.isEmpty, let provider = SourceRegistry.shared.provider(id) else { return }
+        Task { [weak self] in
+            self?.accounts[id] = try? await provider.accountInfo(cookie: value)
         }
     }
 

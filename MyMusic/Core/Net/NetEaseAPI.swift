@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 enum MusicAPIError: LocalizedError {
     case badURL
@@ -185,12 +188,12 @@ final class NetEaseAPI {
 
     // MARK: - 播放地址
 
-    func streamURL(for song: Song) async throws -> URL {
+    func streamURL(for song: Song, bitrate: Int = 320000) async throws -> URL {
         if let local = song.localPath, FileManager.default.fileExists(atPath: local) {
             return URL(fileURLWithPath: local)
         }
         let id = song.nativeID.isEmpty ? song.id.replacingOccurrences(of: "netease:", with: "") : song.nativeID
-        let data = try await json("https://music.163.com/api/song/enhance/player/url?ids=%5B\(id)%5D&br=320000")
+        let data = try await json("https://music.163.com/api/song/enhance/player/url?ids=%5B\(id)%5D&br=\(bitrate)")
         guard let entries = data["data"] as? [[String: Any]], let first = entries.first else {
             throw MusicAPIError.unavailable
         }
@@ -204,6 +207,14 @@ final class NetEaseAPI {
     }
 
     // MARK: - 解析
+
+    func songDetail(id rawID: String) async throws -> Song {
+        let numeric = rawID.replacingOccurrences(of: "netease:", with: "")
+        let data = try await json("https://music.163.com/api/song/detail?ids=%5B\(numeric)%5D")
+        guard let songs = data["songs"] as? [[String: Any]], let first = songs.first,
+              let song = parseSong(first) else { throw MusicAPIError.empty }
+        return song
+    }
 
     private func parsePlaylist(_ dict: [String: Any]) -> PlaylistItem? {
         guard let rawID = dict["id"] as? Int, let name = dict["name"] as? String else { return nil }

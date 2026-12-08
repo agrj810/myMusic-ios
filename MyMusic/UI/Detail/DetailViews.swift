@@ -13,6 +13,10 @@ struct PlaylistDetailView: View {
     @State private var loading = true
     @State private var failed = false
     @State private var tint: Color?
+    @State private var showPosterWall = false
+    @State private var selecting = false
+    @State private var selected: Set<String> = []
+    @State private var showBatchAdd = false
 
     private var displayItem: PlaylistItem { detail ?? item }
 
@@ -36,7 +40,16 @@ struct PlaylistDetailView: View {
                             SongRow(
                                 song: songs[index],
                                 index: isChart ? index + 1 : nil,
-                                onTap: { model.play(songs, startAt: index) }
+                                selecting: selecting,
+                                selected: selected.contains(songs[index].id),
+                                onTap: {
+                                    if selecting {
+                                        if selected.contains(songs[index].id) { selected.remove(songs[index].id) }
+                                        else { selected.insert(songs[index].id) }
+                                    } else {
+                                        model.play(songs, startAt: index)
+                                    }
+                                }
                             )
                         }
                     }
@@ -51,6 +64,19 @@ struct PlaylistDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await load() }
         .task { await loadTint() }
+        .sheet(isPresented: $showPosterWall) {
+            PosterWallView(title: displayItem.name, songs: songs)
+        }
+        .sheet(isPresented: $showBatchAdd) {
+            AddToPlaylistSheet(songs: songs.filter { selected.contains($0.id) })
+                .environmentObject(model)
+                .environment(\.appTheme, theme)
+        }
+        .overlay(alignment: .bottom) {
+            if selecting {
+                multiSelectBar
+            }
+        }
     }
 
     // MARK: - 头部
@@ -59,13 +85,12 @@ struct PlaylistDetailView: View {
         HStack {
             CircleIconButton(icon: "arrow.left", size: 44) { model.pop() }
             Spacer()
-            if isChart {
-                CircleIconButton(icon: "checklist") {
-                    model.showToast("多选在 iOS 版尚未接入")
-                }
+            CircleIconButton(icon: selecting ? "checkmark.circle.fill" : "checklist") {
+                selecting.toggle()
+                selected.removeAll()
             }
             CircleIconButton(icon: "square.grid.2x2") {
-                model.showToast("海报墙在 iOS 版尚未接入")
+                showPosterWall = true
             }
         }
         .padding(.horizontal, 12)
@@ -143,7 +168,7 @@ struct PlaylistDetailView: View {
             .clipShape(Capsule())
 
             Button {
-                UIPasteboard.general.string = "https://music.163.com/#/playlist?id=\(displayItem.id.components(separatedBy: ":").last ?? "")"
+                UIPasteboard.general.string = shareLink
                 model.showToast("链接已复制")
             } label: {
                 Image(systemName: "link")
@@ -155,9 +180,10 @@ struct PlaylistDetailView: View {
             .buttonStyle(.plain)
 
             Button {
-                model.showToast("多选在 iOS 版尚未接入")
+                selecting.toggle()
+                selected.removeAll()
             } label: {
-                Image(systemName: "checklist")
+                Image(systemName: selecting ? "checkmark.circle.fill" : "checklist")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(theme.palette.onPrimaryContainer)
                     .frame(width: 44, height: 44)
@@ -167,6 +193,49 @@ struct PlaylistDetailView: View {
 
             Spacer()
         }
+    }
+
+    private var multiSelectBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                if selected.count == songs.count { selected.removeAll() }
+                else { selected = Set(songs.map(\.id)) }
+            } label: {
+                Text(selected.count == songs.count ? "取消全选" : "全选")
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+            Text("\(selected.count) 首").font(.system(size: 12)).foregroundStyle(theme.palette.onSurfaceVariant)
+
+            Button {
+                let chosen = songs.filter { selected.contains($0.id) }
+                for song in chosen { model.library.download(song) }
+                model.showToast("已开始下载 \(chosen.count) 首")
+                selecting = false
+                selected.removeAll()
+            } label: {
+                Label("下载", systemImage: "arrow.down.circle")
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .disabled(selected.isEmpty)
+
+            Button {
+                showBatchAdd = true
+            } label: {
+                Label("加入歌单", systemImage: "text.badge.plus")
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .disabled(selected.isEmpty)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial, in: Capsule())
+        .padding(.horizontal, 18)
+        .padding(.bottom, 12)
     }
 
     private var background: some View {
@@ -182,11 +251,37 @@ struct PlaylistDetailView: View {
         .ignoresSafeArea()
     }
 
+    private var source: String { SourceCatalog.canonical(displayItem.source) }
+
+    private var rawID: String {
+        displayItem.id.components(separatedBy: ":").last ?? displayItem.id
+    }
+
+    private var shareLink: String {
+        switch source {
+        case "netease": return "https://music.163.com/#/playlist?id=\(rawID)"
+        case "kuwo": return "https://www.kuwo.cn/playlist_detail/\(rawID)"
+        case "kugou": return "https://www.kugou.com/yy/special/single/\(rawID).html"
+        case "subsonic":
+            let server = UserDefaults.standard.string(forKey: "myMusic.subsonic.server") ?? ""
+            return "\(server)/rest/getPlaylist.view?id=\(rawID)"
+        default: return displayItem.link.isEmpty ? "myMusic://playlist/\(displayItem.id)" : displayItem.link
+        }
+    }
+
     @MainActor
     private func load() async {
         loading = true
         failed = false
-        if let result = try? await NetEaseAPI.shared.playlistDetail(id: item.id) {
+        let cookie = model.cookie(for: source)
+        if let provider = SourceRegistry.shared.provider(source),
+           provider.info.playlistSongs,
+           let value = try? await provider.playlistSongs(cookie: cookie, id: rawID),
+           !value.isEmpty {
+            songs = value
+            failed = false
+        } else if source == "netease",
+                  let result = try? await NetEaseAPI.shared.playlistDetail(id: rawID) {
             let fallbackCover = result.item.cover
             songs = result.songs.map { song in
                 var copy = song

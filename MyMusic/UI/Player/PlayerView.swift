@@ -111,9 +111,17 @@ struct PlayerView: View {
                     model.library.download(song)
                     model.showToast("已开始下载")
                 } label: { Label("下载到本机", systemImage: "arrow.down.circle") }
-                Button {
-                    model.showToast("定时关闭在 iOS 版尚未接入")
-                } label: { Label("定时关闭", systemImage: "moon.zzz") }
+                Menu {
+                    Button("关闭定时") { player.setSleepTimer(minutes: nil) }
+                    Button("15 分钟") { player.setSleepTimer(minutes: 15) }
+                    Button("30 分钟") { player.setSleepTimer(minutes: 30) }
+                    Button("45 分钟") { player.setSleepTimer(minutes: 45) }
+                    Button("60 分钟") { player.setSleepTimer(minutes: 60) }
+                    Button("90 分钟") { player.setSleepTimer(minutes: 90) }
+                } label: {
+                    Label(player.sleepTimerEnd == nil ? "定时关闭" : "定时关闭 · \(player.sleepTimerRemainingText)",
+                          systemImage: "moon.zzz")
+                }
                 ShareLink(item: "\(song.name) — \(song.artist)") {
                     Label("分享歌曲", systemImage: "square.and.arrow.up")
                 }
@@ -330,6 +338,7 @@ struct LyricsFullView: View {
     @Environment(\.dismiss) private var dismiss
 
     private var player: AudioPlayer { model.player }
+    @State private var lyricsAnimated = true
 
     var body: some View {
         ZStack {
@@ -376,7 +385,8 @@ struct LyricsFullView: View {
             }
             Spacer(minLength: 4)
             Button {
-                model.showToast("歌词动画在 iOS 版尚未接入")
+                lyricsAnimated.toggle()
+                model.showToast(lyricsAnimated ? "歌词动效已开启" : "歌词动效已关闭")
             } label: {
                 Image(systemName: "sparkles")
                     .font(.system(size: 16, weight: .medium))
@@ -434,9 +444,18 @@ struct LyricsFullView: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(line.text)
                     .font(.system(size: active ? 25 : 19, weight: active ? .semibold : .regular))
-                    .foregroundStyle(active ? theme.palette.accent : .white.opacity(max(0.2, 0.72 - Double(distance) * 0.07)))
+                    .foregroundStyle(
+                        active
+                        ? AnyShapeStyle(LinearGradient(colors: [theme.palette.accent, .white, theme.palette.accent],
+                                                      startPoint: .leading, endPoint: .trailing))
+                        : AnyShapeStyle(.white.opacity(max(0.2, 0.72 - Double(distance) * 0.07)))
+                    )
+                    .shadow(color: active && lyricsAnimated ? theme.palette.accent.opacity(0.45) : .clear,
+                            radius: active && lyricsAnimated ? 14 : 0)
+                    .scaleEffect(active && lyricsAnimated ? 1.015 : 1)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .animation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true), value: lyricsAnimated)
                 if let translation = line.translation, !translation.isEmpty {
                     Text(translation)
                         .font(.system(size: 13))

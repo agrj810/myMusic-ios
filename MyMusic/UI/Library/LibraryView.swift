@@ -13,7 +13,7 @@ struct LibraryView: View {
                 PageHeader(title: "我的", subtitle: "本机音乐库 · 未连接同步") {
                     HStack(spacing: 2) {
                         CircleIconButton(icon: "cloud") {
-                            model.showToast("云端同步在 iOS 版尚未接入")
+                            model.push(.settingsSection(.sync))
                         }
                         CircleIconButton(icon: "gearshape") {
                             model.openSettings(.appearance)
@@ -33,8 +33,8 @@ struct LibraryView: View {
                     LibraryRow(icon: "gift", title: "汽水天天送会员", subtitle: "扫码登录汽水音乐后即可参与") {
                         model.showToast("汽水登录与活动在 iOS 版尚未接入")
                     }
-                    LibraryRow(icon: "icloud.and.arrow.up", title: "把音乐库同步到云端", subtitle: "连接 GitHub Gist、Gitee 或 WebDAV，同步歌单与收藏") {
-                        model.showToast("云端同步在 iOS 版尚未接入")
+                    LibraryRow(icon: "icloud.and.arrow.up", title: "把音乐库同步到云端", subtitle: "连接 WebDAV，同步自建歌单与喜欢") {
+                        model.push(.settingsSection(.sync))
                     }
                 }
                 .padding(.horizontal, 20)

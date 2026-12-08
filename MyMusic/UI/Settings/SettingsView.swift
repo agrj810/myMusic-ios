@@ -15,14 +15,21 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
 
+    private var availableCount: Int {
+        SourceCatalog.all.filter { $0.available }.count
+    }
+
+    private var syncConfigured: Bool { !LibrarySyncStore.shared.server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     private var rows: [SettingsEntry] {
         [
             SettingsEntry(section: .appearance, icon: "paintpalette", title: "外观", subtitle: "\(model.settings.colorSource.rawValue) · 柔和 · \(model.settings.appearance.rawValue)"),
             SettingsEntry(section: .player, icon: "play.circle", title: "播放页", subtitle: "封面 \(model.settings.coverPetals) 瓣 · 背景动态"),
-            SettingsEntry(section: .playback, icon: "arrow.left.arrow.right", title: "播放与换源", subtitle: "单音源 · 未接入自动换源"),
-            SettingsEntry(section: .sources, icon: "music.note.list", title: "音乐源", subtitle: "1 个平台 · 先网易云音乐"),
+            SettingsEntry(section: .playback, icon: "arrow.left.arrow.right", title: "播放与换源", subtitle: "网易云 + music.op.wiki · 换源骨架"),
+            SettingsEntry(section: .sources, icon: "music.note.list", title: "音乐源", subtitle: "\(availableCount) 个可用 · 18 个已登记"),
             SettingsEntry(section: .storage, icon: "internaldrive", title: "存储", subtitle: "封面缓存与本地文件"),
-            SettingsEntry(section: .about, icon: "info.circle", title: "关于与更新", subtitle: "myMusic iOS · 1.0.0"),
+            SettingsEntry(section: .sync, icon: "icloud.and.arrow.up", title: "音乐库同步", subtitle: syncConfigured ? "WebDAV · 已配置" : "WebDAV · 未配置"),
+            SettingsEntry(section: .about, icon: "info.circle", title: "关于与更新", subtitle: "myMusic iOS · 1.1.0"),
         ]
     }
 
@@ -145,6 +152,7 @@ struct SettingsDetailView: View {
         case .playback: return "音源选择、换源与播放顺序"
         case .sources: return "查看每个平台的移植状态"
         case .storage: return "缓存、搜索记录与本地文件"
+        case .sync: return "换设备不丢歌单与喜欢"
         case .about: return "版本信息与上游项目"
         }
     }
@@ -157,6 +165,7 @@ struct SettingsDetailView: View {
         case .playback: playbackSettings
         case .sources: sourcesSettings
         case .storage: storageSettings
+        case .sync: SyncSettingsView()
         case .about: about
         }
     }
@@ -222,9 +231,24 @@ struct SettingsDetailView: View {
     private var playbackSettings: some View {
         VStack(alignment: .leading, spacing: 14) {
             SettingsCard(title: "当前音源") {
-                InfoRow(title: "播放音源", value: "网易云音乐")
-                InfoRow(title: "音质", value: "接口返回的最高档（通常 320k）")
-                InfoRow(title: "自动换源", value: "未接入")
+                InfoRow(title: "默认音源", value: SourceCatalog.name(model.sourceID))
+                InfoRow(title: "兜底音源", value: "music.op.wiki（多平台）")
+                InfoRow(title: "音质", value: model.playbackQuality.label)
+                InfoRow(title: "自动换源", value: model.autoSwitchSource ? "已开启" : "已关闭")
+            }
+            SettingsCard(title: "音质") {
+                ForEach([AudioQuality.auto, .standard, .high, .lossless], id: \.id) { quality in
+                    OptionRow(title: quality.label,
+                              subtitle: quality == .lossless ? "按平台实际能力探测，不回退成低档" : "",
+                              selected: model.playbackQuality == quality) {
+                        model.playbackQuality = quality
+                    }
+                }
+            }
+            SettingsCard(title: "换源") {
+                ToggleRow(title: "自动换源", subtitle: "原平台失败或只给试听时，按已启用音源顺序找同一录音",
+                          isOn: Binding(get: { model.autoSwitchSource },
+                                        set: { model.autoSwitchSource = $0 }))
             }
             SettingsCard(title: "播放顺序") {
                 ForEach(AudioPlayer.RepeatMode.allCases) { mode in
@@ -247,35 +271,71 @@ struct SettingsDetailView: View {
         VStack(alignment: .leading, spacing: 14) {
             SettingsCard(title: "协议状态") {
                 ForEach(SourceCatalog.all) { source in
-                    HStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(source.available ? theme.palette.primaryContainer : theme.palette.surfaceContainerHigh)
-                            Image(systemName: source.available ? "checkmark" : "clock")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(source.available ? theme.palette.onPrimaryContainer : theme.palette.onSurfaceVariant)
+                    Button {
+                        guard source.available else {
+                            model.showToast("\(source.name) · iOS 版尚未接入")
+                            return
                         }
-                        .frame(width: 38, height: 38)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(source.name).font(.system(size: 15, weight: .medium))
-                            Text(source.available ? "已接入：榜单 / 歌单 / 搜索 / 歌词 / 播放" : "尚未接入")
-                                .font(.system(size: 11))
-                                .foregroundStyle(theme.palette.onSurfaceVariant)
+                        model.startLogin(source.id)
+                    } label: {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(source.available ? theme.palette.primaryContainer : theme.palette.surfaceContainerHigh)
+                                Image(systemName: source.available ? "checkmark" : "clock")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(source.available ? theme.palette.onPrimaryContainer : theme.palette.onSurfaceVariant)
+                            }
+                            .frame(width: 38, height: 38)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(source.name).font(.system(size: 15, weight: .medium))
+                                Text(source.available ? capabilityLine(for: source.id) : "尚未移植")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(theme.palette.onSurfaceVariant)
+                                    .lineLimit(2)
+                            }
+                            Spacer()
+                            if source.available {
+                                if model.isLoggedIn(source.id) {
+                                    Text("已登录")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(theme.palette.primary)
+                                } else {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(theme.palette.onSurfaceVariant)
+                                }
+                            } else {
+                                Text("未移植")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(theme.palette.onSurfaceVariant)
+                            }
                         }
-                        Spacer()
-                        Text(source.available ? "可用" : "未接入")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(source.available ? theme.palette.primary : theme.palette.onSurfaceVariant)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                     }
-                    .padding(.vertical, 4)
+                    .buttonStyle(.plain)
                 }
             }
-            Text("iOS 版的音源实现集中在 `Core/Net/NetEaseAPI.swift`；新增平台时需要新写一个 Provider，并在 `SourceCatalog` 中登记。")
+            Text("网易云、music.op.wiki、QQ/Apple/Bilibili/YouTube Music（经 MHub）、酷我、酷狗、咪咕、Subsonic 已接入搜索/播放链路；JOOX、千千、5sing、Jamendo、Spotify、汽水、云听、洛雪仍在逐项移植。")
                 .font(.system(size: 12))
                 .foregroundStyle(theme.palette.onSurfaceVariant)
                 .lineSpacing(3)
                 .padding(.horizontal, 4)
         }
+    }
+
+    private func capabilityLine(for id: String) -> String {
+        guard let info = SourceRegistry.shared.provider(id)?.info else { return "已接入" }
+        var parts: [String] = []
+        if info.search { parts.append("搜索") }
+        if info.download { parts.append("播放") }
+        if info.lyrics { parts.append("歌词") }
+        if info.searchPlaylist { parts.append("歌单") }
+        if info.searchAlbum { parts.append("专辑") }
+        if info.searchArtist { parts.append("歌手") }
+        if info.qrLogin { parts.append("扫码登录") }
+        return parts.isEmpty ? "已接入" : "已接入：" + parts.joined(separator: " / ")
     }
 
     // MARK: 存储
@@ -322,8 +382,8 @@ struct SettingsDetailView: View {
             .frame(maxWidth: .infinity)
 
             SettingsCard(title: "版本") {
-                InfoRow(title: "版本号", value: "1.0.0 (1)")
-                InfoRow(title: "对应上游", value: "mytv-android/myMusic")
+                InfoRow(title: "版本号", value: "1.1.0 (2)")
+                InfoRow(title: "对应上游", value: "mytv-android/myMusic 1.1")
                 InfoRow(title: "参考项目", value: "Wow-CaiCai/Coda（iOS 16+ SwiftUI 客户端）")
             }
 

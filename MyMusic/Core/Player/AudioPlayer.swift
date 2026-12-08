@@ -41,9 +41,12 @@ final class AudioPlayer: NSObject, ObservableObject {
     @Published private(set) var activeLyricIndex = 0
     @Published private(set) var errorMessage: String?
     @Published var repeatMode: RepeatMode = .sequence
+    @Published private(set) var sleepTimerEnd: Date?
 
     /// AppModel 注入：平台歌曲 → 可播放 URL。本地歌曲自己解析。
-    var resolver: ((Song) async throws -> URL)?
+    var resolver: (@MainActor (Song) async throws -> URL)?
+    /// AppModel 注入：按歌曲所属音源取歌词；为空时回退到网易云公开接口。
+    var lyricsResolver: (@MainActor (Song) async throws -> LyricDoc)?
     /// 切歌回调（主题取色、最近播放、预加载下一首）。
     var onSongChange: ((Song) -> Void)?
 
@@ -57,6 +60,7 @@ final class AudioPlayer: NSObject, ObservableObject {
     private var lyricTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
     private var resolvedURLs: [String: URL] = [:]
+    private var sleepTimerTask: Task<Void, Never>?
 
     var progress: Double {
         guard duration > 0 else { return 0 }
@@ -176,12 +180,39 @@ final class AudioPlayer: NSObject, ObservableObject {
 
     func clearError() { errorMessage = nil }
 
+    /// 定时关闭：到点暂停。再次设置会覆盖上一个计时器。
+    func setSleepTimer(minutes: Int?) {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        guard let minutes, minutes > 0 else {
+            sleepTimerEnd = nil
+            return
+        }
+        sleepTimerEnd = Date().addingTimeInterval(Double(minutes) * 60)
+        sleepTimerTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(minutes) * 60 * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                self?.pause()
+                self?.sleepTimerEnd = nil
+            }
+        }
+    }
+
+    var sleepTimerRemainingText: String {
+        guard let end = sleepTimerEnd else { return "未设置" }
+        let seconds = max(0, Int(end.timeIntervalSinceNow))
+        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+
     func removeFromQueue(at offsets: IndexSet) {
         queue.remove(atOffsets: offsets)
         if queue.isEmpty { stop() }
     }
 
     func stop() {
+        sleepTimerTask?.cancel()
+        sleepTimerEnd = nil
         loadTask?.cancel()
         lyricTask?.cancel()
         player.pause()
@@ -251,7 +282,13 @@ final class AudioPlayer: NSObject, ObservableObject {
         guard !song.isLocal else { return }
         lyricTask = Task { [weak self] in
             guard let self else { return }
-            guard let doc = try? await NetEaseAPI.shared.lyrics(for: song) else { return }
+            let doc: LyricDoc?
+            if let lyricsResolver = self.lyricsResolver {
+                doc = try? await lyricsResolver(song)
+            } else {
+                doc = try? await NetEaseAPI.shared.lyrics(for: song)
+            }
+            guard let doc else { return }
             try? Task.checkCancellation()
             guard self.current?.id == song.id else { return }
             self.lyrics = doc

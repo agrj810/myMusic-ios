@@ -2,12 +2,16 @@ import SwiftUI
 
 /// 歌曲“加入歌单”面板。与 Android 版的 bottom sheet 对应。
 struct AddToPlaylistSheet: View {
-    let song: Song
+    let songs: [Song]
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var showNewPlaylist = false
     @State private var newName = ""
+
+    init(song: Song) { self.songs = [song] }
+    init(songs: [Song]) { self.songs = songs }
+    private var song: Song { songs.first ?? Song(id: "local:empty", name: "未命名歌曲") }
 
     var body: some View {
         NavigationStack {
@@ -45,7 +49,7 @@ struct AddToPlaylistSheet: View {
 
                     ForEach(model.library.playlists) { playlist in
                         Button {
-                            model.library.add([song], to: playlist.id)
+                            model.library.add(songs, to: playlist.id)
                             model.showToast("已加入「\(playlist.name)」")
                             dismiss()
                         } label: {
@@ -60,7 +64,7 @@ struct AddToPlaylistSheet: View {
                                         .foregroundStyle(theme.palette.onSurfaceVariant)
                                 }
                                 Spacer()
-                                if playlist.songs.contains(where: { $0.id == song.id }) {
+                                if songs.allSatisfy({ item in playlist.songs.contains(where: { $0.id == item.id }) }) {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundStyle(theme.palette.primary)
                                 }

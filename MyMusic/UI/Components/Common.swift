@@ -166,15 +166,23 @@ struct SongRow: View {
     let song: Song
     var index: Int? = nil
     var showsCover: Bool = true
+    var selecting: Bool = false
+    var selected: Bool = false
     var onTap: () -> Void
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
+    @State private var showComments = false
 
     private var isCurrent: Bool { model.player.current?.id == song.id }
 
     var body: some View {
         HStack(spacing: 12) {
-            if let index {
+            if selecting {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(selected ? theme.palette.primary : theme.palette.onSurfaceVariant.opacity(0.5))
+                    .frame(width: 26)
+            } else if let index {
                 Text("\(index)")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(theme.palette.primary)
@@ -226,6 +234,11 @@ struct SongRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
         .contextMenu { menuContent }
+        .sheet(isPresented: $showComments) {
+            CommentsView(song: song)
+                .environmentObject(model)
+                .environment(\.appTheme, theme)
+        }
     }
 
     private var menu: some View {
@@ -254,6 +267,11 @@ struct SongRow: View {
         Button {
             model.pendingAddSong = song
         } label: { Label("加入歌单", systemImage: "text.badge.plus") }
+        if !song.isLocal {
+            Button {
+                showComments = true
+            } label: { Label("查看评论", systemImage: "bubble.left.and.bubble.right") }
+        }
         if !song.isLocal {
             Button {
                 model.library.download(song)

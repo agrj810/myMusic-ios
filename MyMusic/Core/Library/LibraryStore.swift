@@ -110,10 +110,11 @@ final class LibraryStore: ObservableObject {
         Task {
             defer { downloading.remove(song.id) }
             do {
-                let url = try await NetEaseAPI.shared.streamURL(for: song)
+                let resolved = try await PlaybackResolver().resolve(song: song, quality: .high)
+                guard let url = URL(string: resolved.stream.url) else { throw ProviderError.badURL }
                 let (temp, _) = try await URLSession.shared.download(from: url)
                 LocalLibrary.ensureDirectories()
-                let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension
+                let ext = resolved.stream.ext.isEmpty ? (url.pathExtension.isEmpty ? "mp3" : url.pathExtension) : resolved.stream.ext
                 let name = LocalLibrary.safeFileName("\(song.name) - \(song.artist)", ext: ext)
                 let target = LocalLibrary.downloadsDirectory.appendingPathComponent(name)
                 if FileManager.default.fileExists(atPath: target.path) {
@@ -133,6 +134,29 @@ final class LibraryStore: ObservableObject {
     func deleteDownload(_ song: Song) {
         if let path = song.localPath { try? FileManager.default.removeItem(atPath: path) }
         downloaded.removeAll(where: { $0.id == song.id })
+        save()
+    }
+
+
+    // MARK: - 同步
+
+    func mergeFromSync(liked incomingLiked: [Song], playlists incomingPlaylists: [CustomPlaylist]) {
+        var likedKeys = Set(liked.map { $0.id })
+        for song in incomingLiked where !likedKeys.contains(song.id) {
+            liked.append(song)
+            likedKeys.insert(song.id)
+        }
+        for incoming in incomingPlaylists {
+            if let index = playlists.firstIndex(where: { $0.name == incoming.name }) {
+                var keys = Set(playlists[index].songs.map { $0.id })
+                for song in incoming.songs where !keys.contains(song.id) {
+                    playlists[index].songs.append(song)
+                    keys.insert(song.id)
+                }
+            } else {
+                playlists.append(incoming)
+            }
+        }
         save()
     }
 

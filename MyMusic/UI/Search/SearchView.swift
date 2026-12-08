@@ -158,7 +158,7 @@ struct SearchView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .padding(.top, model.searchHistory.isEmpty ? 0 : 8)
 
-            Text("当前只接入网易云音乐；QQ 音乐、酷狗、酷我、咪咕等音源尚未接入，设置里会标注状态。")
+            Text("单曲搜索已接入网易云 + music.op.wiki 聚合；其余平台仍在逐项移植。歌单、专辑、歌手目前仍走网易云公开接口。")
                 .font(.system(size: 13))
                 .foregroundStyle(theme.palette.onSurfaceVariant)
                 .lineSpacing(3)
@@ -209,7 +209,12 @@ struct SearchView: View {
                     VStack(spacing: 8) {
                         ForEach(results.albums) { item in
                             PlaylistRow(item: item) {
-                                model.showToast("专辑详情页在 iOS 版尚未接入")
+                                model.push(.album(AlbumSummary(
+                                    id: item.id, name: item.name, source: item.source,
+                                    cover: item.cover, artist: item.creator,
+                                    releaseDate: "", intro: item.intro,
+                                    trackCount: item.trackCount
+                                )))
                             }
                         }
                     }
@@ -222,7 +227,7 @@ struct SearchView: View {
                     VStack(spacing: 8) {
                         ForEach(results.artists) { item in
                             PlaylistRow(item: item) {
-                                model.showToast("歌手详情页在 iOS 版尚未接入")
+                                model.push(.artist(item))
                             }
                         }
                     }
@@ -248,7 +253,14 @@ struct SearchView: View {
         let type = tab.type
         Task { @MainActor in
             defer { searching = false }
-            results = try? await NetEaseAPI.shared.search(keyword: trimmed, type: type)
+            if type == .song {
+                let aggregated = await AggregateSearchEngine().search(keyword: trimmed, limit: 30)
+                var value = SearchResults()
+                value.songs = aggregated.songs.map(\.song)
+                results = value
+            } else {
+                results = try? await NetEaseAPI.shared.search(keyword: trimmed, type: type)
+            }
         }
     }
 }
