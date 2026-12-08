@@ -1,4 +1,4 @@
-# trigger: manual rerun
+# trigger: rerun no-write
 name: Build iOS IPA
 
 on:
@@ -10,9 +10,6 @@ on:
       - "project.yml"
       - ".github/workflows/build-ios.yml"
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   build:
