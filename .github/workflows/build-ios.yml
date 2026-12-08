@@ -1,4 +1,4 @@
-# trigger: CarPlay 1.1.0
+# trigger: CarPlay 1.1.0 fixed
 name: Build iOS IPA
 
 on:
@@ -28,9 +28,10 @@ jobs:
         if: ${{ hashFiles('MyMusic/CarPlay/CarPlaySupport.swift') == '' }}
         run: |
           set -euo pipefail
-          curl -L --retry 3 --fail -o /tmp/myMusic-carplay-src.zip "https://aka.doubaocdn.com/s/V2lOREne9q"
+          curl -L --retry 3 --fail -o /tmp/myMusic-carplay-src.zip "https://aka.doubaocdn.com/s/ZduH8sQ396"
           rm -rf /tmp/myMusic-carplay-src && mkdir -p /tmp/myMusic-carplay-src
           unzip -q /tmp/myMusic-carplay-src.zip -d /tmp/myMusic-carplay-src
+          rm -rf /tmp/myMusic-carplay-src/.github
           rsync -a /tmp/myMusic-carplay-src/ ./
           mkdir -p ci
           echo "synced CarPlay source package" > ci/sync.log
