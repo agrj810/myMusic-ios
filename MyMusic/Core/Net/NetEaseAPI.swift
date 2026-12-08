@@ -94,6 +94,44 @@ final class NetEaseAPI {
         return (item, songs)
     }
 
+    // MARK: - 专辑
+
+    /// 网页版 `/api/album` 会触发风控（code=-462），`/api/v1/album/{id}` 仍可公开读取。
+    func albumDetail(id rawID: String) async throws -> (summary: AlbumSummary, songs: [Song]) {
+        let numeric = rawID.split(separator: ":").last.map(String.init) ?? rawID
+        let data = try await json("https://music.163.com/api/v1/album/\(numeric)")
+        guard let album = data["album"] as? [String: Any],
+              let name = album["name"] as? String, !name.isEmpty else {
+            throw MusicAPIError.empty
+        }
+        let artist = (album["artist"] as? [String: Any])?["name"] as? String
+            ?? ((album["artists"] as? [[String: Any]])?.first?["name"] as? String) ?? ""
+        var releaseDate = ""
+        if let millis = album["publishTime"] as? Int, millis > 0 {
+            releaseDate = Self.dateFormatter.string(from: Date(timeIntervalSince1970: Double(millis) / 1000))
+        }
+        let summary = AlbumSummary(
+            id: "netease:album:\(album["id"] as? Int ?? 0)",
+            name: name,
+            source: "netease",
+            cover: album["picUrl"] as? String ?? "",
+            artist: artist,
+            releaseDate: releaseDate,
+            company: album["company"] as? String ?? "",
+            intro: album["description"] as? String ?? "",
+            trackCount: album["size"] as? Int ?? 0
+        )
+        let tracks = data["songs"] as? [[String: Any]] ?? []
+        return (summary, tracks.compactMap { parseSong($0) })
+    }
+
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
     func recommendedPlaylists(limit: Int = 30) async throws -> [PlaylistItem] {
         let data = try await json("https://music.163.com/api/personalized/playlist?limit=\(limit)&total=true")
         guard let list = data["result"] as? [[String: Any]] else { throw MusicAPIError.empty }

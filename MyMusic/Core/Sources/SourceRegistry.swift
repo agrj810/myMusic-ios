@@ -11,9 +11,19 @@ final class SourceRegistry {
     private var providers: [String: MusicSourceProvider] = [:]
     private var order: [String] = []
     private let enabledKey = "myMusic.enabledSources"
+    private let orderKey = "myMusic.sourceOrder"
 
     private init() {
         registerDefaults()
+        applySavedOrder()
+    }
+
+    /// 恢复用户调整过的音源顺序；新注册的平台自动追加到末尾。
+    private func applySavedOrder() {
+        guard let saved = UserDefaults.standard.stringArray(forKey: orderKey) else { return }
+        let known = saved.filter { order.contains($0) }
+        guard !known.isEmpty else { return }
+        order = known + order.filter { !known.contains($0) }
     }
 
     private func registerDefaults() {
@@ -115,6 +125,7 @@ final class SourceRegistry {
         for index in offsets.sorted(by: >) where ids.indices.contains(index) { ids.remove(at: index) }
         ids.insert(contentsOf: moving, at: max(0, min(target, ids.count)))
         order = ids
+        UserDefaults.standard.set(ids, forKey: orderKey)
         let enabled = Set(enabledIDs)
         enabledIDs = ids.filter { enabled.contains($0) }
     }

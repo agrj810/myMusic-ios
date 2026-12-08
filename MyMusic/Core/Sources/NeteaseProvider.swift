@@ -83,8 +83,12 @@ final class NeteaseProvider: MusicSourceProvider {
     }
 
     func albumSongs(cookie: String, id: String) async throws -> [Song] {
-        // 公开接口暂无专辑曲目接口；先返回空，等待下一阶段补 /api/album。
-        throw ProviderError.unsupported("网易云专辑曲目")
+        try await api.albumDetail(id: id).songs
+    }
+
+    func albumDetail(cookie: String, id: String) async throws -> AlbumDetail {
+        let value = try await api.albumDetail(id: id)
+        return AlbumDetail(summary: value.summary, songs: value.songs)
     }
 
     func parseSong(cookie: String, link: String) async throws -> Song {

@@ -6,7 +6,7 @@ struct ResolvedPlayback: Sendable {
     var providerID: String
     /// 依次尝试的平台与失败原因，设置页“上一次换源”可以使用。
     var attempts: [String] = []
-    var didSwitch: Bool { song.source != providerID || !attempts.isEmpty }
+    var didSwitch: Bool { song.source != providerID }
 }
 
 enum PlaybackResolutionError: LocalizedError {
