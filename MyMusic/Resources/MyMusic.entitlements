@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- CarPlay 音频能力是 Apple 按 App ID 单独审批的受限 entitlement。
+	     只有开发者账号申请通过并且描述文件包含该能力后，真机/车机才会拉起 CarPlay 场景。
+	     这里保留声明是为了让获得授权的构建可以直接启用；未授权签名会报
+	     "Entitlement com.apple.developer.carplay-audio not found and could not be included in profile"。 -->
+	<key>com.apple.developer.carplay-audio</key>
+	<true/>
+</dict>
+</plist>

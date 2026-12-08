@@ -4,26 +4,39 @@
 
 - 上游：`mytv-android/myMusic`（Android，Jetpack Compose / Material 3 Expressive，AGPL-3.0）
 - 本仓库：`myMusic-ios`（iOS 16.0+，SwiftUI + AVFoundation）
-- 参考：`Wow-CaiCai/Coda` 的 iOS 工程组织方式与系统集成思路（仅参考架构，未复制代码）
+- 参考：`Wow-CaiCai/Coda` / `agrj810/Coda` 的 iOS 工程组织、CarPlay 模板与系统集成思路（仅参考架构，未复制其 UI 或资源）
 - 上游 fork：`agrj810/myMusic`
 
 ## 当前构建
 
-GitHub Actions 已在 `macos-15-intel` 上实际编译通过（Xcode 16.4，iPhoneOS 18.5 SDK，arm64），产物是**未签名 IPA**，可直接用于 TrollStore / AltStore / 自签工具，或用自己的开发者证书重签后安装。
+GitHub Actions 在 `macos-15-intel` 上使用 Xcode 16.4 / iPhoneOS 18.5 SDK 编译，产物是**未签名 IPA**：
 
-- IPA（约 601 KB）：[`ci/myMusic.ipa`](https://github.com/agrj810/myMusic-ios/raw/main/ci/myMusic.ipa)
+- IPA：[`ci/myMusic.ipa`](https://github.com/agrj810/myMusic-ios/raw/main/ci/myMusic.ipa)
 - 构建日志：[`ci/build.log`](https://github.com/agrj810/myMusic-ios/blob/main/ci/build.log)
 - 构建状态：[`ci/status.txt`](https://github.com/agrj810/myMusic-ios/blob/main/ci/status.txt)
+- Release：[`ios-v1.1.0`](https://github.com/agrj810/myMusic-ios/releases/tag/ios-v1.1.0)
 
 ```text
 bundle id : com.github.mytv.music.ios
-version   : 1.0.0 (1)
+version   : 1.1.0 (2)
 minimum   : iOS 16.0
 arch      : arm64
 signing   : unsigned
 ```
 
-> IPA 未签名，不能直接双击安装。TrollStore 可直接装；AltStore / Sideloadly 需要自备 Apple ID；Xcode 打开工程选自己的 Team 也可真机运行。
+> 未签名 IPA 不能直接双击安装。TrollStore 可直接装；AltStore / Sideloadly 需要自备 Apple ID；Xcode 打开工程选自己的 Team 也可真机运行。
+
+## 这次新增：CarPlay
+
+新增了 `MyMusic/CarPlay/CarPlaySupport.swift`，没有另起播放器，CarPlay 与手机端共用同一个 `AppModel` / `AudioPlayer`：
+
+- `CPTemplateApplicationSceneDelegate` 生命周期桥接
+- `CPTabBarTemplate` 三个车机页签：**榜单 / 歌单 / 我的**
+- 榜单、推荐歌单、自建歌单、喜欢、最近播放、下载、本地歌单均可浏览
+- 歌单详情支持“播放全部”和单曲点播；点歌后跳转系统 `CPNowPlayingTemplate`
+- 手机端正在播放/切歌状态与车机列表共享，不在车机上维护第二套队列
+
+**重要限制：** CarPlay 音频能力使用受限 entitlement `com.apple.developer.carplay-audio`，必须向 Apple 单独申请 CarPlay Audio 权限，并在开发者后台为 App ID 启用后重新生成描述文件。未签名 IPA 或没有该权限的签名构建，车机不会显示本 App，代码编译通过 ≠ CarPlay 真机可用。配置步骤见 [`docs/carplay.md`](docs/carplay.md)。
 
 ## 界面
 
@@ -50,10 +63,11 @@ signing   : unsigned
 - 封面取色 → 主题种子色，播放页固定深色 + 鲜艳强调色
 - iPhone / iPad 自适应布局
 - 「文件」App 共享 Documents 目录（`UIFileSharingEnabled`）
+- CarPlay 模板层（榜单/歌单/我的 + Now Playing），需 Apple 授权后真机生效
 
 ## 尚未实现（与上游的差距）
 
-这些在 Android 版存在，iOS 版这次没有做，界面上会给出“尚未接入”的提示，不会假装可用：
+这些在 Android 版存在，iOS 版这次没有做；界面上会给出“尚未接入”的提示，不会假装可用：
 
 - QQ 音乐、酷狗、酷我、咪咕、Apple Music、YouTube Music 等其它音源（`SourceCatalog` 已留入口，但只有网易云 Provider 落地）
 - 账号登录、云端歌单同步（GitHub Gist / Gitee / WebDAV）
@@ -61,34 +75,36 @@ signing   : unsigned
 - 自动换源、音质选择、均衡器、K 歌、音量增强
 - 逐字歌词、歌词动画、SuperLyric / 词幕互通、海报墙、多选
 - 私人漫游 / 心动模式 / 场景电台（依赖登录态与推荐接口）
-- 小组件、CarPlay、Apple Watch
+- 小组件、Apple Watch
 
-**这不是 100% 功能对齐的“全部移植”**：上游约 23.7 万行 Kotlin、18 个音源 Provider，当前 iOS 版是可运行的核心客户端（约 5.4 千行 Swift），先把 UI、播放、歌词、本地库和网易云链路做通，剩余功能需要按模块继续补。
+**这不是 100% 功能对齐的“全部移植”**：上游约 23.7 万行 Kotlin、18 个音源 Provider，当前 iOS 版是可运行的核心客户端（约 5.6 千行 Swift），先把 UI、播放、歌词、本地库、网易云链路与 CarPlay 模板做通；剩余能力仍需按模块继续补。把“全部移植”理解为“所有界面与主链路能跑 + CarPlay 可用”时，当前版本已覆盖前者，CarPlay 还差 Apple 的 entitlement 审批。
 
 ## 构建
 
 要求：macOS + Xcode 15（或更新），iOS 16.0+ 的 iPhone / iPad。
 
-1. 打开 `MyMusic.xcodeproj`
-2. 选中 `myMusic` target → Signing & Capabilities，选择自己的 Team；如需上架，把 Bundle Identifier `com.github.mytv.music.ios` 改成自己的
-3. 选择模拟器或真机，Run
-
-不要改 `Info.plist` 里的 `NSAllowsArbitraryLoads`：网易云返回的播放地址与部分封面是 `http://`，去掉会直接播不了。`UIBackgroundModes = audio` 也不要删，否则退到后台就停。
-
-如果改了 `project.yml`，可以用 XcodeGen 重新生成工程：
+1. 推荐先按 `project.yml` 生成工程（会包含新增的 CarPlay 文件与 entitlement 配置）：
 
 ```bash
 brew install xcodegen
 xcodegen generate
+open MyMusic.xcodeproj
 ```
 
-工程没有 Swift Package / CocoaPods 依赖，clone 下来即可编译。仓库里的 `.github/workflows/build-ios.yml` 会在 push 后自动跑未签名 IPA。
+2. 选中 `myMusic` target → Signing & Capabilities，选择自己的 Team；如需上架，把 Bundle Identifier `com.github.mytv.music.ios` 改成自己的。
+3. 没有 CarPlay 授权时，先删除 `CODE_SIGN_ENTITLEMENTS` 或删掉 `MyMusic.entitlements` 里的 `com.apple.developer.carplay-audio`，否则真机签名会报 entitlement 不在描述文件里。详见 `docs/carplay.md`。
+4. 选择模拟器或真机，Run。
+
+不要改 `Info.plist` 里的 `NSAllowsArbitraryLoads`：网易云返回的播放地址与部分封面是 `http://`，去掉会直接播不了。`UIBackgroundModes = audio` 也不要删，否则退到后台就停。
+
+工程没有 Swift Package / CocoaPods 依赖。仓库里的 `.github/workflows/build-ios.yml` 会先 `xcodegen generate`，再在 `macos-15-intel` 上跑未签名 IPA，并把构建日志、IPA 和最新工程文件提交回仓库。
 
 ## 目录
 
 ```
 MyMusic/
 ├── App/                 MyMusicApp、RootView、AppModel（全局状态与导航）
+├── CarPlay/             CarPlay scene delegate、三页签模板、车机点播
 ├── Core/
 │   ├── Models/          Song / PlaylistItem / Route / SettingsSection
 │   ├── Net/             NetEaseAPI、ImageStore
@@ -105,10 +121,10 @@ MyMusic/
 │   ├── Detail/          歌单/榜单详情、收藏列表、本地音乐
 │   ├── Player/          播放页、全屏歌词、队列
 │   └── Settings/        设置
-└── Resources/           Info.plist、Assets.xcassets、Music 说明
+└── Resources/           Info.plist、MyMusic.entitlements、Assets.xcassets、Music 说明
 ```
 
-更细的 Android → iOS 对照、接口清单和已知坑见 [`docs/porting-notes.md`](docs/porting-notes.md)。
+更细的 Android → iOS 对照、接口清单和已知坑见 [`docs/porting-notes.md`](docs/porting-notes.md)，CarPlay 配置见 [`docs/carplay.md`](docs/carplay.md)。
 
 ## 数据与版权
 
@@ -119,13 +135,13 @@ MyMusic/
 
 ## 与 Coda 的关系
 
-Coda 是一个已存在的 iOS 16+ SwiftUI 音乐客户端，本仓库只参考了它的工程组织方式：
+Coda 是一个已存在的 iOS 16+ SwiftUI 音乐客户端。本仓库参考了它的工程组织与 CarPlay 模板思路：
 
 - `AVFoundation` 播放 + `MediaPlayer` 锁屏/远程控制
 - `UIBackgroundModes = audio`、ATS 例外、文件共享等 iOS 配置
-- 按功能拆分 SwiftUI 文件的结构
+- `CPTemplateApplicationSceneDelegate` + `CPTabBarTemplate` / `CPListTemplate` / `CPNowPlayingTemplate` 的 CarPlay 结构
 
-没有复制 Coda 的源代码、资源或文案。Coda 原仓库在 2026-12-07 因版权通知被清空，本仓库与此无关；如果后续要继续参考，请自行确认其授权状态。
+没有复制 Coda 的源代码、资源或文案；CarPlay 连接器是按本项目的模型和播放器重写的。Coda 原仓库在 2026-12-07 因版权通知被清空，本仓库与此无关；如果后续要继续参考，请自行确认其授权状态。
 
 ## Roadmap
 
@@ -133,7 +149,7 @@ Coda 是一个已存在的 iOS 16+ SwiftUI 音乐客户端，本仓库只参考�
 2. WebDAV / Gist 同步，和 Android 版共用同一份歌单 JSON 结构
 3. 逐字歌词（网易云 `yrc`）与歌词动画
 4. AVQueuePlayer + 预加载，做无缝切歌
-5. CarPlay 与小组件
+5. 小组件、Apple Watch；CarPlay 在拿到 entitlement 后补真机/车机测试
 
 ## 致谢
 

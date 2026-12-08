@@ -3,7 +3,7 @@ import SwiftUI
 @main
 @MainActor
 struct MyMusicApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel.shared
 
     var body: some Scene {
         WindowGroup {

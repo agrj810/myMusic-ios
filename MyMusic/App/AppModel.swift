@@ -49,6 +49,9 @@ struct AppSettings: Codable, Equatable {
 /// 全局状态：导航、主题种子、榜单/歌单数据、搜索历史、设置。
 @MainActor
 final class AppModel: ObservableObject {
+    /// App 与 CarPlay 场景共用同一个状态与播放器。
+    static let shared = AppModel()
+
     @Published var tab: AppTab = .charts
     @Published var path: [Route] = []
     @Published var showPlayer = false
