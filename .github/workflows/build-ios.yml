@@ -1,4 +1,4 @@
-# trigger: force add ipa
+# trigger: CarPlay 1.1.0
 name: Build iOS IPA
 
 on:
@@ -24,23 +24,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Import source package on first run
-        if: ${{ hashFiles('MyMusic.xcodeproj/project.pbxproj') == '' }}
+      - name: Sync full CarPlay source package
+        if: ${{ hashFiles('MyMusic/CarPlay/CarPlaySupport.swift') == '' }}
         run: |
           set -euo pipefail
+          curl -L --retry 3 --fail -o /tmp/myMusic-carplay-src.zip "https://aka.doubaocdn.com/s/V2lOREne9q"
+          rm -rf /tmp/myMusic-carplay-src && mkdir -p /tmp/myMusic-carplay-src
+          unzip -q /tmp/myMusic-carplay-src.zip -d /tmp/myMusic-carplay-src
+          rsync -a /tmp/myMusic-carplay-src/ ./
           mkdir -p ci
-          echo "importing source package" > ci/import.log
-          curl -L --retry 3 --fail -o /tmp/myMusic-ios-src.zip "https://aka.doubaocdn.com/s/GS0WxLtFs4"
-          rm -rf /tmp/myMusic-src && mkdir -p /tmp/myMusic-src
-          unzip -q /tmp/myMusic-ios-src.zip -d /tmp/myMusic-src
-          SRC="$(find /tmp/myMusic-src -maxdepth 3 -name 'MyMusic.xcodeproj' -type d | head -n 1 | xargs dirname)"
-          echo "source root: $SRC" >> ci/import.log
-          cp -R "$SRC"/. ./
-          git config user.name "myMusic CI"
-          git config user.email "ci@users.noreply.github.com"
-          git add -A
-          git commit -m "chore: import myMusic-ios source" || true
-          git push origin HEAD:main || true
+          echo "synced CarPlay source package" > ci/sync.log
 
       - name: Patch project file
         run: |
@@ -110,6 +103,21 @@ jobs:
           git commit -m "ci: iOS build ${GITHUB_RUN_ID} (${{ steps.build.outcome }})" || true
           git pull --rebase origin main || true
           git push origin HEAD:main || true
+
+      - name: Publish unsigned IPA release
+        if: steps.build.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="ios-v1.1.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ci/myMusic.ipa --clobber
+          else
+            gh release create "$TAG" ci/myMusic.ipa \
+              --title "myMusic iOS 1.1.0 · 未签名 IPA" \
+              --notes "iOS 16.0+，arm64，未签名。TrollStore 可直接安装；AltStore/Sideloadly 需自备 Apple ID；Xcode 打开工程选自己的 Team 也可真机运行。新增 CarPlay 模板层（榜单/歌单/我的 + Now Playing），但 CarPlay 音频 entitlement 需 Apple 单独审批，未签名 IPA 不能用于 CarPlay 真机验证。当前仍为网易云核心版，不是 100% 音源/功能对齐的完整移植。"
+          fi
 
       - name: Upload IPA artifact
         if: always()
