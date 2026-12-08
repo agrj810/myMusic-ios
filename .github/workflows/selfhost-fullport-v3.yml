@@ -42,7 +42,7 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          echo '### Build '${{ steps.build.outcome }} >> "$GITHUB_STEP_SUMMARY"
+          echo "### Build ${{ steps.build.outcome }}" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           tail -n 220 ci/build.log | perl -pe 's/\e\[[0-9;]*m//g' >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
