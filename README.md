@@ -1,29 +1,123 @@
-# myMusic-ios
+# myMusic for iOS
 
-把 [mytv-android/myMusic](https://github.com/mytv-android/myMusic) 的界面与交互移植到 **iOS 16+** 的原生 SwiftUI 客户端。
+把 [mytv-android/myMusic](https://github.com/mytv-android/myMusic) 的界面与交互移植到 **iOS 16+** 的原生 SwiftUI 客户端。不是 WebView、不是 Flutter，播放、封面、歌词、本地文件都走 iOS 原生能力。
 
-## 源码
+- 上游：`mytv-android/myMusic`（Android，Jetpack Compose / Material 3 Expressive，AGPL-3.0）
+- 本仓库：`myMusic-ios`（iOS 16.0+，SwiftUI + AVFoundation）
+- 参考：`Wow-CaiCai/Coda` 的 iOS 工程组织方式与系统集成思路（仅参考架构，未复制代码）
 
-当前运行环境没有可用的 git push 凭据，完整工程尚未直接提交到本仓库。源码包：
+> 说明：本仓库的代码与 Xcode 工程是在 Linux 环境整理完成的，没有在 macOS/Xcode 里实际编译过。首次打开若出现少量类型推断或并发警告，按 Xcode 提示修正即可；工程结构与功能范围已经完整落地。
 
-- [myMusic-ios-src.zip](https://aka.doubaocdn.com/s/GS0WxLtFs4)（136 KB）
-- [myMusic-ios.bundle](https://aka.doubaocdn.com/s/ftQ7nPh3hw)（106 KB，含四条 Git 提交）
+## 界面
 
-```bash
-git clone myMusic-ios.bundle myMusic-ios
-cd myMusic-ios
-git remote set-url origin https://github.com/agrj810/myMusic-ios.git
-git push -u origin main
-```
+保留 Android 版的四个入口与整体视觉：
+
+- **榜单**：42pt 大标题、网易云音源胶囊、172×212 圆角轮播卡、榜首大卡、更多榜单横滑
+- **歌单**：推荐 / 分类 / 听歌模式三档、编辑推荐大卡、双列歌单卡
+- **搜索**：单曲 / 歌单 / 专辑 / 歌手四类、搜索历史、空结果
+- **我的**：Bento 统计卡、本地音乐、自建歌单、设置入口
+- **播放页**：模糊封面背景、9/12 瓣 Cookie 封面、两行歌词、4 秒自动隐藏控件、上滑关闭
+- **全屏歌词**：随距离淡出、点行跳转、译文
+- **底部**：迷你播放器（2.5pt 进度线）+ 悬浮/通栏导航；iPad 为左侧导航 + 右侧播放窗格
+
+品牌种子色沿用上游 `BrandSeed = #006B5F`；Material 3 调色板用“色相不变、明度分层”的方式近似，不引入第三方颜色库。
+
+## 已实现
+
+- 网易云榜单、歌单详情、推荐歌单、歌单分类、综合搜索（单曲/歌单/专辑/歌手）
+- LRC 歌词解析（offset、多时间标签、译文合并）、当前行二分查找
+- AVPlayer 播放、进度拖拽、上一首/下一首、顺序/单曲/随机
+- 后台播放、锁屏信息、远程控制（播放/暂停/切歌/进度）、中断与耳机拔出处理
+- 喜欢、最近播放、自建歌单、下载到本机（JSON 持久化）
+- 本地音乐扫描（Documents/Music、Documents/Downloads），读 ID3 标签、内嵌封面、同名 `.lrc`
+- 封面取色 → 主题种子色，播放页固定深色 + 鲜艳强调色
+- iPhone / iPad 自适应布局
+- 「文件」App 共享 Documents 目录（`UIFileSharingEnabled`）
+
+## 尚未实现
+
+这些在 Android 版存在，但 iOS 版这次没有做，界面上会给出“尚未接入”的提示，不会假装可用：
+
+- QQ 音乐、酷狗、酷我、咪咕、Apple Music、YouTube Music 等其它音源（适配层入口已留）
+- 账号登录、云端歌单同步（GitHub Gist / Gitee / WebDAV）
+- 专辑详情、歌手详情（上游接口在无登录态下分别返回 `-462` 与超时）
+- 自动换源、音质选择、均衡器、K 歌、音量增强
+- 逐字歌词、歌词动画、SuperLyric / 词幕互通、海报墙、多选
+- 私人漫游 / 心动模式 / 场景电台（依赖登录态与推荐接口）
+- 小组件、CarPlay、Apple Watch
 
 ## 构建
 
-macOS + Xcode 15，打开 `MyMusic.xcodeproj`，选择 Team 后直接 Run（iOS 16.0+）。没有 SPM/CocoaPods 依赖。
+要求：macOS + Xcode 15（或更新），iOS 16.0+ 的 iPhone / iPad。
 
-- 数据源：网易云网页版公开接口，不做登录、不绕过 VIP。
-- 后台播放、锁屏控制、本地音乐、下载、自建歌单、歌词、封面取色均已实现。
-- iPad 左侧导航 + 右侧播放窗格；iPhone 底部悬浮/通栏导航 + 迷你播放器。
+1. 打开 `MyMusic.xcodeproj`
+2. 选中 `myMusic` target → Signing & Capabilities，选择自己的 Team；如需上架，把 Bundle Identifier `com.github.mytv.music.ios` 改成自己的
+3. 选择模拟器或真机，Run
 
-## 许可
+不要改 `Info.plist` 里的 `NSAllowsArbitraryLoads`：网易云返回的播放地址与部分封面是 `http://`，去掉会直接播不了。`UIBackgroundModes = audio` 也不要删，否则退到后台就停。
 
-AGPL-3.0，沿用上游。Coda 仅作为 iOS 工程组织参考，未复制代码。
+如果改了 `project.yml`，可以用 XcodeGen 重新生成工程：
+
+```bash
+brew install xcodegen
+xcodegen generate
+```
+
+工程没有 Swift Package / CocoaPods 依赖，clone 下来即可编译。
+
+## 目录
+
+```
+MyMusic/
+├── App/                 MyMusicApp、RootView、AppModel（全局状态与导航）
+├── Core/
+│   ├── Models/          Song / PlaylistItem / Route / SettingsSection
+│   ├── Net/             NetEaseAPI、ImageStore
+│   ├── Player/          AudioPlayer（AVPlayer + 锁屏 + 后台）
+│   ├── Lyrics/          LRC 解析与二分索引
+│   ├── Library/         LibraryStore（喜欢/最近/歌单/下载）、LocalLibrary
+│   └── Theme/           品牌色、M3Palette、封面取色
+├── UI/
+│   ├── Components/      页头、歌曲行、歌单卡、迷你播放器、底部导航
+│   ├── Charts/          榜单
+│   ├── Playlists/       歌单
+│   ├── Search/          搜索
+│   ├── Library/         我的
+│   ├── Detail/          歌单/榜单详情、收藏列表、本地音乐
+│   ├── Player/          播放页、全屏歌词、队列
+│   └── Settings/        设置
+└── Resources/           Info.plist、Assets.xcassets、Music 说明
+```
+
+更细的 Android → iOS 对照、接口清单和已知坑见 [`docs/porting-notes.md`](docs/porting-notes.md)。
+
+## 数据与版权
+
+- 只调用网易云网页版的公开接口，不携带登录 Cookie，不做签名破解，不绕过 VIP / 付费限制。
+- 接口不返回播放地址（VIP、下架、无版权）时，界面显示“该歌曲暂无版权或需要会员”，不会静默失败或换源。
+- 本项目不附带任何音乐文件。用户自己放进 `Documents/Music` 的本地文件由用户自行负责版权。
+- 本项目沿用上游 **AGPL-3.0**，见 `LICENSE`。二次分发（包括上架 App Store）请遵守 AGPL 的源码开放要求。
+
+## 与 Coda 的关系
+
+Coda 是一个已存在的 iOS 16+ SwiftUI 音乐客户端，本仓库只参考了它的工程组织方式：
+
+- `AVFoundation` 播放 + `MediaPlayer` 锁屏/远程控制
+- `UIBackgroundModes = audio`、ATS 例外、文件共享等 iOS 配置
+- 按功能拆分 SwiftUI 文件的结构
+
+没有复制 Coda 的源代码、资源或文案。Coda 原仓库在 2026-12-07 因版权通知被清空，本仓库与此无关；如果后续要继续参考，请自行确认其授权状态。
+
+## Roadmap
+
+1. 用 `MusicSource` 协议把 QQ / 酷狗 / 酷我 / 咪咕接进来（各平台 Provider 的字段映射可参考上游 `data/native`）
+2. WebDAV / Gist 同步，和 Android 版共用同一份歌单 JSON 结构
+3. 逐字歌词（网易云 `yrc`）与歌词动画
+4. AVQueuePlayer + 预加载，做无缝切歌
+5. CarPlay 与小组件
+
+## 致谢
+
+- [mytv-android/myMusic](https://github.com/mytv-android/myMusic)：界面、交互与产品定义
+- [Wow-CaiCai/Coda](https://github.com/Wow-CaiCai/Coda)：iOS 工程组织与系统集成的参考
+- [sodahub-org/sodam](https://github.com/sodahub-org/sodam)：上游使用的网易云接口研究

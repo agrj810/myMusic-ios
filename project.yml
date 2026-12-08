@@ -1,0 +1,37 @@
+name: MyMusic
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  bundleIdPrefix: com.github.mytv.music.ios
+settings:
+  base:
+    SWIFT_VERSION: 5.0
+    SWIFT_STRICT_CONCURRENCY: minimal
+    IPHONEOS_DEPLOYMENT_TARGET: 16.0
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  myMusic:
+    type: application
+    platform: iOS
+    sources:
+      - path: MyMusic
+        excludes:
+          - "Resources/Music"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.github.mytv.music.ios
+        PRODUCT_NAME: myMusic
+        INFOPLIST_FILE: MyMusic/Resources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        SUPPORTS_MACCATALYST: NO
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 1.0
+    scheme:
+      testTargets: []
+      gatherCoverageData: false

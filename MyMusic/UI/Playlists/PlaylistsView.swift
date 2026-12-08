@@ -1,0 +1,324 @@
+import SwiftUI
+
+enum BrowseMode: String, CaseIterable, Identifiable {
+    case recommend = "推荐"
+    case category = "分类"
+    case listening = "听歌模式"
+
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .recommend: return "sparkles"
+        case .category: return "square.grid.2x2"
+        case .listening: return "headphones"
+        }
+    }
+}
+
+struct PlaylistsView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.appTheme) private var theme
+    @State private var mode: BrowseMode = .recommend
+    @State private var selectedCategory: String?
+    @State private var categoryItems: [PlaylistItem] = []
+    @State private var loadingCategory = false
+    @State private var loadingRandom = false
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                PageHeader(title: "歌单", subtitle: "网易云音乐 · 为你推荐") {
+                    CircleIconButton(icon: "magnifyingglass") {
+                        model.select(.search)
+                    }
+                }
+                .padding(.top, 4)
+
+                SourceChips().padding(.top, 14)
+
+                HStack(spacing: 8) {
+                    ForEach(BrowseMode.allCases) { entry in
+                        ModePill(title: entry.rawValue, icon: entry.icon, selected: mode == entry) {
+                            withAnimation(.easeOut(duration: 0.2)) { mode = entry }
+                            if entry == .category { model.loadCategories() }
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+
+                Group {
+                    switch mode {
+                    case .recommend: recommendContent
+                    case .category: categoryContent
+                    case .listening: listeningContent
+                    }
+                }
+                .padding(.top, 18)
+                .padding(.bottom, 30)
+            }
+        }
+        .background(theme.palette.surface)
+        .task {
+            model.loadRecommended()
+            model.loadCategories()
+        }
+    }
+
+    // MARK: - 推荐
+
+    @ViewBuilder
+    private var recommendContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            randomListenBanner
+                .padding(.horizontal, 20)
+
+            HStack {
+                Text("编辑推荐").font(.system(size: 18, weight: .semibold))
+                Spacer()
+                Button {
+                    model.loadRecommended(force: true)
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("换一批")
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(theme.palette.primary)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 26)
+
+            if model.recommendedLoading && model.recommended.isEmpty {
+                LoadingRow()
+            } else if let featured = model.recommended.first {
+                FeaturedPlaylistCard(item: featured) {
+                    model.push(.playlist(featured))
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+            }
+
+            Text("为你推荐")
+                .font(.system(size: 18, weight: .semibold))
+                .padding(.horizontal, 20)
+                .padding(.top, 26)
+
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
+                spacing: 16
+            ) {
+                ForEach(model.recommended.dropFirst()) { item in
+                    PlaylistCard(item: item) { model.push(.playlist(item)) }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+        }
+    }
+
+    private var randomListenBanner: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle().fill(theme.palette.onPrimaryContainer.opacity(0.12))
+                Image(systemName: "headphones")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(theme.palette.onPrimaryContainer)
+            }
+            .frame(width: 56, height: 56)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("随便听听").font(.system(size: 20, weight: .semibold))
+                Text("按当前平台的听歌模式直接开播")
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.palette.onPrimaryContainer.opacity(0.78))
+            }
+            Spacer(minLength: 4)
+            Button {
+                randomListen()
+            } label: {
+                ZStack {
+                    Circle().fill(theme.palette.primary)
+                    if loadingRandom {
+                        ProgressView().tint(theme.palette.onPrimary)
+                    } else {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(theme.palette.onPrimary)
+                    }
+                }
+                .frame(width: 48, height: 48)
+            }
+            .buttonStyle(.plain)
+            .disabled(loadingRandom)
+        }
+        .padding(16)
+        .background(
+            LinearGradient(
+                colors: [theme.palette.primaryContainer, theme.palette.secondaryContainer],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+    }
+
+    // MARK: - 分类
+
+    @ViewBuilder
+    private var categoryContent: some View {
+        if model.categories.isEmpty {
+            LoadingRow()
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {
+                ForEach(model.categories) { category in
+                    Button {
+                        selectedCategory = category.name
+                        loadCategory(category.name)
+                    } label: {
+                        Text(category.name)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(selectedCategory == category.name
+                                              ? theme.palette.onPrimary
+                                              : theme.palette.onSurfaceVariant)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 40)
+                            .background(
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .fill(selectedCategory == category.name
+                                          ? theme.palette.primary
+                                          : theme.palette.surfaceContainerLow)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+
+            if loadingCategory {
+                LoadingRow()
+            } else if categoryItems.isEmpty {
+                EmptyStateView(icon: "square.grid.2x2", title: "选择一个分类", message: "点上面的分类，看看大家都在听什么")
+            } else {
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
+                    spacing: 16
+                ) {
+                    ForEach(categoryItems) { item in
+                        PlaylistCard(item: item) { model.push(.playlist(item)) }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+            }
+        }
+    }
+
+    // MARK: - 听歌模式
+
+    private var listeningContent: some View {
+        VStack(spacing: 0) {
+            EmptyStateView(
+                icon: "headphones",
+                title: "听歌模式还没有移植到 iOS",
+                message: "Android 版的私人漫游、心动模式和场景电台依赖登录态与推荐接口，iOS 版先保留入口。\n可以先「随便听听」，或直接打开任意榜单/歌单播放。"
+            )
+            PlayAllChip(title: "随便听听") { randomListen() }
+                .padding(.bottom, 20)
+        }
+    }
+
+    // MARK: - 动作
+
+    private func loadCategory(_ name: String) {
+        loadingCategory = true
+        categoryItems = []
+        Task { @MainActor in
+            defer { loadingCategory = false }
+            categoryItems = (try? await NetEaseAPI.shared.categoryPlaylists(category: name)) ?? []
+            if categoryItems.isEmpty { model.showToast("这个分类暂时没有内容") }
+        }
+    }
+
+    private func randomListen() {
+        guard !loadingRandom else { return }
+        loadingRandom = true
+        Task { @MainActor in
+            defer { loadingRandom = false }
+            let pool = model.recommended.isEmpty
+                ? ((try? await NetEaseAPI.shared.recommendedPlaylists(limit: 12)) ?? [])
+                : model.recommended
+            guard let pick = pool.randomElement(),
+                  let detail = try? await NetEaseAPI.shared.playlistDetail(id: pick.id),
+                  !detail.songs.isEmpty else {
+                model.showToast("暂时没有拿到可播放的歌单")
+                return
+            }
+            model.playAll(detail.songs)
+        }
+    }
+}
+
+// MARK: - 小控件
+
+struct ModePill: View {
+    let title: String
+    let icon: String
+    let selected: Bool
+    var action: () -> Void
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+                Text(title).font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundStyle(selected ? theme.palette.onPrimary : theme.palette.onSurfaceVariant)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(selected ? theme.palette.primary : theme.palette.surfaceContainerLow)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct FeaturedPlaylistCard: View {
+    let item: PlaylistItem
+    var action: () -> Void
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        Button(action: action) {
+            ZStack(alignment: .bottomLeading) {
+                RemoteImage(url: item.cover)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 186)
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.12), .black.opacity(0.62)],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("编辑推荐 · \(item.playCountText) 次播放")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.82))
+                    Text(item.name)
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                }
+                .padding(16)
+            }
+            .frame(height: 186)
+            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}

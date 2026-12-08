@@ -1,0 +1,26 @@
+# Xcode
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.swiftpm/
+Packages/
+Package.resolved
+
+# macOS
+.DS_Store
+
+# 本地音乐与下载（不要提交版权音乐）
+MyMusic/Resources/Music/*.mp3
+MyMusic/Resources/Music/*.m4a
+MyMusic/Resources/Music/*.flac
+MyMusic/Resources/Music/*.wav

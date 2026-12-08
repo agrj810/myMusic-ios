@@ -1,0 +1,345 @@
+import SwiftUI
+import UIKit
+
+// MARK: - 歌单 / 榜单详情
+
+struct PlaylistDetailView: View {
+    let item: PlaylistItem
+    var isChart: Bool = false
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.appTheme) private var theme
+    @State private var songs: [Song] = []
+    @State private var detail: PlaylistItem?
+    @State private var loading = true
+    @State private var failed = false
+    @State private var tint: Color?
+
+    private var displayItem: PlaylistItem { detail ?? item }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                topBar
+                header
+                    .padding(.top, 6)
+                actionRow
+                    .padding(.horizontal, 20)
+                    .padding(.top, 18)
+
+                if loading {
+                    LoadingRow().padding(.top, 16)
+                } else if failed || songs.isEmpty {
+                    EmptyStateView(icon: "music.note", title: "没有拿到歌曲", message: "网络或接口暂时不可用，稍后重试")
+                } else {
+                    VStack(spacing: 8) {
+                        ForEach(songs.indices, id: \.self) { index in
+                            SongRow(
+                                song: songs[index],
+                                index: isChart ? index + 1 : nil,
+                                onTap: { model.play(songs, startAt: index) }
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                }
+            }
+            .padding(.bottom, 30)
+        }
+        .background(background)
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await load() }
+        .task { await loadTint() }
+    }
+
+    // MARK: - 头部
+
+    private var topBar: some View {
+        HStack {
+            CircleIconButton(icon: "arrow.left", size: 44) { model.pop() }
+            Spacer()
+            if isChart {
+                CircleIconButton(icon: "checklist") {
+                    model.showToast("多选在 iOS 版尚未接入")
+                }
+            }
+            CircleIconButton(icon: "square.grid.2x2") {
+                model.showToast("海报墙在 iOS 版尚未接入")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 16) {
+            Group {
+                if isChart {
+                    RemoteImage(url: displayItem.cover)
+                        .clipShape(ArchShape(bottomCorner: 24))
+                } else {
+                    RemoteImage(url: displayItem.cover)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                }
+            }
+            .frame(width: 128, height: 148)
+            .shadow(color: .black.opacity(0.12), radius: 14, y: 5)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(displayItem.name)
+                    .font(.system(size: 23, weight: .semibold))
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("\(SourceCatalog.name(displayItem.source)) · \(displayItem.updateFrequency.isEmpty ? "刚刚更新" : displayItem.updateFrequency) / \(displayItem.trackCount) 首")
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.palette.onSurfaceVariant)
+                    .lineLimit(2)
+                Text("\(songs.count) 首 · 按聚合策略播放")
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.palette.onSurfaceVariant)
+            }
+            .padding(.top, 4)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 0) {
+                Button {
+                    model.playAll(songs)
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "play.fill").font(.system(size: 13, weight: .semibold))
+                        Text("播放全部").font(.system(size: 15, weight: .semibold))
+                    }
+                    .foregroundStyle(theme.palette.onPrimary)
+                    .padding(.horizontal, 20)
+                    .frame(height: 46)
+                }
+                .buttonStyle(.plain)
+                Rectangle()
+                    .fill(theme.palette.onPrimary.opacity(0.22))
+                    .frame(width: 1, height: 46)
+                Menu {
+                    Button {
+                        model.player.repeatMode = .shuffle
+                        model.playAll(songs)
+                    } label: { Label("随机播放全部", systemImage: "shuffle") }
+                    Button {
+                        model.player.repeatMode = .sequence
+                        model.playAll(songs)
+                    } label: { Label("顺序播放全部", systemImage: "list.number") }
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.palette.onPrimary)
+                        .frame(width: 42, height: 46)
+                }
+            }
+            .background(theme.palette.primary)
+            .clipShape(Capsule())
+
+            Button {
+                UIPasteboard.general.string = "https://music.163.com/#/playlist?id=\(displayItem.id.components(separatedBy: ":").last ?? "")"
+                model.showToast("链接已复制")
+            } label: {
+                Image(systemName: "link")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(theme.palette.onPrimaryContainer)
+                    .frame(width: 44, height: 44)
+                    .background(theme.palette.primaryContainer, in: Circle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                model.showToast("多选在 iOS 版尚未接入")
+            } label: {
+                Image(systemName: "checklist")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(theme.palette.onPrimaryContainer)
+                    .frame(width: 44, height: 44)
+                    .background(theme.palette.primaryContainer, in: Circle())
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+        }
+    }
+
+    private var background: some View {
+        ZStack(alignment: .top) {
+            theme.palette.surface
+            LinearGradient(
+                colors: [(tint ?? theme.palette.primary).opacity(0.38), theme.palette.surface.opacity(0)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 420)
+        }
+        .ignoresSafeArea()
+    }
+
+    @MainActor
+    private func load() async {
+        loading = true
+        failed = false
+        if let result = try? await NetEaseAPI.shared.playlistDetail(id: item.id) {
+            let fallbackCover = result.item.cover
+            songs = result.songs.map { song in
+                var copy = song
+                if copy.cover.isEmpty { copy.cover = fallbackCover }
+                return copy
+            }
+            detail = result.item
+            failed = songs.isEmpty
+        } else {
+            failed = true
+        }
+        loading = false
+    }
+
+    @MainActor
+    private func loadTint() async {
+        guard !item.cover.isEmpty else { return }
+        guard let image = await ImageStore.shared.image(for: item.cover),
+              let color = ColorExtractor.dominantColor(from: image) else { return }
+        tint = color
+    }
+}
+
+// MARK: - 收藏 / 最近 / 下载 / 自建歌单
+
+struct SongCollectionView: View {
+    let title: String
+    let subtitle: String
+    let songs: [Song]
+    var emptyTitle = "这里还是空的"
+    var emptyMessage = "去榜单或歌单里挑几首吧"
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    CircleIconButton(icon: "arrow.left", size: 44) { model.pop() }
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title).font(.system(size: 32, weight: .bold))
+                    Text(subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.palette.onSurfaceVariant)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+
+                if !songs.isEmpty {
+                    HStack {
+                        PlayAllChip(title: "播放全部") { model.playAll(songs) }
+                        Text("\(songs.count) 首")
+                            .font(.system(size: 12))
+                            .foregroundStyle(theme.palette.onSurfaceVariant)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 16)
+                }
+
+                if songs.isEmpty {
+                    EmptyStateView(icon: "heart", title: emptyTitle, message: emptyMessage)
+                } else {
+                    VStack(spacing: 8) {
+                        ForEach(songs.indices, id: \.self) { index in
+                            SongRow(song: songs[index]) {
+                                model.play(songs, startAt: index)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                }
+            }
+            .padding(.bottom, 30)
+        }
+        .background(theme.palette.surface)
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+// MARK: - 本地音乐
+
+struct LocalMusicView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.appTheme) private var theme
+    @State private var songs: [Song] = []
+    @State private var scanning = false
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    CircleIconButton(icon: "arrow.left", size: 44) { model.pop() }
+                    Spacer()
+                    CircleIconButton(icon: "arrow.clockwise") { rescan() }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("本地音乐").font(.system(size: 32, weight: .bold))
+                    Text("扫描「文件」App 中 myMusic/Music 与 Downloads 目录 · \(songs.count) 首")
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.palette.onSurfaceVariant)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+
+                Text("把 mp3 / m4a / flac / wav 放进 Documents/Music；同名 .lrc 会作为歌词。标题、歌手优先读文件标签。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.palette.onSurfaceVariant)
+                    .lineSpacing(3)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+
+                if scanning {
+                    LoadingRow()
+                } else if songs.isEmpty {
+                    EmptyStateView(icon: "folder", title: "还没有本地音乐", message: "用「文件」App 打开 myMusic 文件夹，把歌拖进 Music 目录，再点右上角刷新")
+                } else {
+                    VStack(spacing: 8) {
+                        ForEach(songs.indices, id: \.self) { index in
+                            SongRow(song: songs[index]) {
+                                model.play(songs, startAt: index)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                }
+            }
+            .padding(.bottom, 30)
+        }
+        .background(theme.palette.surface)
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .task { rescan() }
+    }
+
+    @MainActor
+    private func rescan() {
+        scanning = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            songs = LocalLibrary.scan()
+            scanning = false
+        }
+    }
+}
