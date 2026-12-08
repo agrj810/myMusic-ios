@@ -1,0 +1,62 @@
+name: Selfhost Full Port Build 1.4
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download local source
+        run: |
+          set -euo pipefail
+          URL=$(cat ci/source-url.txt)
+          curl -L --retry 3 --fail -o /tmp/src.tar.gz "$URL"
+          rm -rf /tmp/src && mkdir -p /tmp/src
+          tar -xzf /tmp/src.tar.gz -C /tmp/src
+          rsync -a --exclude '.github' /tmp/src/myMusic-ios/ ./
+          test -f MyMusic/Core/Library/LibrarySync.swift
+      - name: Patch project
+        run: sed -i '' 's|CLANG_CXX_LANGUAGE_STANDARD = gnu++20;|CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";|' MyMusic.xcodeproj/project.pbxproj
+      - name: Build
+        id: build
+        run: |
+          set -o pipefail
+          mkdir -p ci
+          : > ci/build.log
+          xcodebuild archive -project MyMusic.xcodeproj -scheme myMusic -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/myMusic.xcarchive -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee ci/build.log
+      - name: Package IPA
+        run: |
+          APP="$(find build/myMusic.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -n 1)"
+          rm -rf build/ipa && mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          (cd build/ipa && zip -qry ../myMusic-fullport.ipa Payload)
+          ls -lh build/myMusic-fullport.ipa
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-v1.2.0
+          name: myMusic iOS 1.2.0 (full port, unsigned)
+          body: |
+            Full-port build of myMusic for iOS 16+. Unsigned IPA for TrollStore / AltStore / sideloading.
+            Version 1.2.0 (build 3). Built from source on macos-15-intel, iOS 18.5 SDK, deployment target 16.0.
+          files: build/myMusic-fullport.ipa
+          draft: false
+          prerelease: false
+      - name: Summary
+        if: always()
+        run: |
+          echo "### Build ${{ steps.build.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 220 ci/build.log | perl -pe 's/\e\[[0-9;]*m//g' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: myMusic-fullport-ipa
+          path: build/myMusic-fullport.ipa
+          retention-days: 14
