@@ -1,4 +1,4 @@
-# trigger: macos-13
+# trigger: macos-15-intel
 name: Build iOS IPA
 
 on:
@@ -13,7 +13,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-13
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: Checkout
