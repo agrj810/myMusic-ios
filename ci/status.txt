@@ -1,0 +1,5 @@
+outcome=failure
+run_id=48035517903
+sha=765a03ea6110434ec169b35cbd5c12cf9b17b521
+time=2026-12-08T10:02:38Z
+runner=macOS X64

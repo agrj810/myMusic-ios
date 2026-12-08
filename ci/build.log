@@ -1,0 +1,18 @@
+Command line invocation:
+    /Applications/Xcode_16.4.app/Contents/Developer/usr/bin/xcodebuild archive -project MyMusic.xcodeproj -scheme myMusic -configuration Release -sdk iphoneos -destination generic/platform=iOS -archivePath build/myMusic.xcarchive -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=
+
+Build settings from command line:
+    CODE_SIGN_IDENTITY = 
+    CODE_SIGNING_ALLOWED = NO
+    CODE_SIGNING_REQUIRED = NO
+    SDKROOT = iphoneos18.5
+
+2026-12-08 10:02:37.283 xcodebuild[1280:6952] CFPropertyListCreateFromXMLData(): Old-style plist parser: missing semicolon in dictionary on line 382. Parsing will be abandoned. Break on _CFPropertyListMissingSemicolon to debug.
+2026-12-08 10:02:37.283 xcodebuild[1280:6952] Error Domain=NSCocoaErrorDomain Code=3840 "JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0." UserInfo={NSDebugDescription=JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+2026-12-08 10:02:37.333 xcodebuild[1280:6952] Writing error result bundle to /var/folders/20/jp1_0n3n7kndh6rnbqb5344m0000gn/T/ResultBundle_2026-08-12_10-02-0037.xcresult
+xcodebuild: error: Unable to read project 'MyMusic.xcodeproj'.
+	Reason: The project ‘MyMusic’ is damaged and cannot be opened due to a parse error. Examine the project file for invalid edits or unresolved source control conflicts.
+
+Path: /Users/runner/work/myMusic-ios/myMusic-ios/MyMusic.xcodeproj
+
+
