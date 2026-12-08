@@ -1,0 +1,106 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "MyMusic/**"
+      - "MyMusic.xcodeproj/**"
+      - "project.yml"
+      - ".github/workflows/build-ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Import source package on first run
+        if: ${{ hashFiles('MyMusic.xcodeproj/project.pbxproj') == '' }}
+        run: |
+          set -euo pipefail
+          mkdir -p ci
+          echo "importing source package" > ci/import.log
+          curl -L --retry 3 --fail -o /tmp/myMusic-ios-src.zip "https://aka.doubaocdn.com/s/GS0WxLtFs4"
+          rm -rf /tmp/myMusic-src && mkdir -p /tmp/myMusic-src
+          unzip -q /tmp/myMusic-ios-src.zip -d /tmp/myMusic-src
+          SRC="$(find /tmp/myMusic-src -maxdepth 3 -name 'MyMusic.xcodeproj' -type d | head -n 1 | xargs dirname)"
+          echo "source root: $SRC" >> ci/import.log
+          cp -R "$SRC"/. ./
+          git config user.name "myMusic CI"
+          git config user.email "ci@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: import myMusic-ios source" || true
+          git push origin HEAD:main || true
+
+      - name: Build unsigned archive
+        id: build
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          mkdir -p ci
+          : > ci/build.log
+          xcodebuild archive \
+            -project MyMusic.xcodeproj \
+            -scheme myMusic \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/myMusic.xcarchive \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            2>&1 | tee ci/build.log
+
+      - name: Package unsigned IPA
+        if: steps.build.outcome == 'success'
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find build/myMusic.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -n 1)"
+          echo "app: $APP_PATH" | tee -a ci/build.log
+          rm -rf build/ipa && mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          (cd build/ipa && zip -qry ../myMusic.ipa Payload)
+          ls -lh build/myMusic.ipa | tee -a ci/build.log
+
+      - name: Record status
+        if: always()
+        run: |
+          mkdir -p ci
+          {
+            echo "outcome=${{ steps.build.outcome }}"
+            echo "run_id=${{ github.run_id }}"
+            echo "sha=${{ github.sha }}"
+            echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "runner=${{ runner.os }} ${{ runner.arch }}"
+          } > ci/status.txt
+
+      - name: Commit build result
+        if: always()
+        run: |
+          set -e
+          git config user.name "myMusic CI"
+          git config user.email "ci@users.noreply.github.com"
+          git add ci || true
+          if [ -f build/myMusic.ipa ]; then git add build/myMusic.ipa || true; fi
+          git commit -m "ci: iOS build ${GITHUB_RUN_ID} (${{ steps.build.outcome }})" || true
+          git pull --rebase origin main || true
+          git push origin HEAD:main || true
+
+      - name: Upload IPA artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: myMusic-ipa-${{ github.run_id }}
+          path: build/myMusic.ipa
+          if-no-files-found: warn
+          retention-days: 14
