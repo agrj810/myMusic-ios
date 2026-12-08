@@ -27,7 +27,7 @@ jobs:
           test -f MyMusic/Core/Sources/LXProvider.swift
           test -f MyMusic/Core/Sources/LxScriptStore.swift
           test -f MyMusic/Core/Aggregation/LinkParser.swift
-          test -f MyMusic/Core/Lyrics/LyricsFullView.swift
+          test -f MyMusic/UI/Lyrics/LyricsFullView.swift
           test -f MyMusic/Core/Transfer/PlaylistTransfer.swift
           test -f MyMusic/Core/Player/PlayReportCenter.swift
 
