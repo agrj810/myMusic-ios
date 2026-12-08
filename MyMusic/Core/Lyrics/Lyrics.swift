@@ -103,7 +103,7 @@ enum LRCParser {
         let parts = tag.split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 2, let minutes = Double(parts[0]) else { return nil }
         let secondsPart = String(parts[1])
-        let secParts = secondsPart.split(whereSeparator: { $0 == "." || $0 == ":" }, omittingEmptySubsequences: false)
+        let secParts = secondsPart.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "." || $0 == ":" })
         guard let seconds = Double(secParts.first ?? "0") else { return nil }
         var fraction: Double = 0
         if secParts.count > 1, let value = Double(secParts[1]) {

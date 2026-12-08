@@ -59,11 +59,11 @@ enum SongAccess: String, Codable {
 extension Int {
     /// 毫秒或秒都能用的 `mm:ss`。歌曲时长按毫秒传进来。
     var mmss: String {
-        let total = max(0, self / 1000)
+        let total = Swift.max(0, self / 1000)
         return String(format: "%02d:%02d", total / 60, total % 60)
     }
     var secondsMMSS: String {
-        let total = max(0, self)
+        let total = Swift.max(0, self)
         return String(format: "%02d:%02d", total / 60, total % 60)
     }
 }
