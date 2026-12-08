@@ -27,14 +27,14 @@ struct PlaylistsView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0) {
-                PageHeader(title: "歌单", subtitle: "网易云音乐 · 为你推荐") {
+                PageHeader(title: "歌单", subtitle: "\(SourceRegistry.shared.providerName(model.sourceID)) · 为你推荐") {
                     CircleIconButton(icon: "magnifyingglass") {
                         model.select(.search)
                     }
                 }
                 .padding(.top, 4)
 
-                SourceChips().padding(.top, 14)
+                SourceChips(scope: .playlists).padding(.top, 14)
 
                 HStack(spacing: 8) {
                     ForEach(BrowseMode.allCases) { entry in
@@ -59,9 +59,13 @@ struct PlaylistsView: View {
             }
         }
         .background(theme.palette.surface)
-        .task {
+        .task(id: model.sourceRevision) {
             model.loadRecommended()
             model.loadCategories()
+        }
+        .onChange(of: model.sourceID) { _ in
+            selectedCategory = nil
+            categoryItems = []
         }
     }
 
@@ -94,6 +98,9 @@ struct PlaylistsView: View {
 
             if model.recommendedLoading && model.recommended.isEmpty {
                 LoadingRow()
+            } else if model.recommended.isEmpty {
+                EmptyStateView(icon: "sparkles", title: "这个音源暂时没有推荐歌单",
+                              message: "可以在上方切换到网易云、云听、Subsonic 等支持歌单的音源")
             } else if let featured = model.recommended.first {
                 FeaturedPlaylistCard(item: featured) {
                     model.push(.playlist(featured))
@@ -171,7 +178,8 @@ struct PlaylistsView: View {
     @ViewBuilder
     private var categoryContent: some View {
         if model.categories.isEmpty {
-            LoadingRow()
+            EmptyStateView(icon: "square.grid.2x2", title: "这个音源没有分类",
+                          message: "当前音源未提供歌单分类，切换到网易云或云听试试")
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {
                 ForEach(model.categories) { category in
@@ -238,7 +246,7 @@ struct PlaylistsView: View {
         categoryItems = []
         Task { @MainActor in
             defer { loadingCategory = false }
-            categoryItems = (try? await NetEaseAPI.shared.categoryPlaylists(category: name)) ?? []
+            categoryItems = await model.loadCategory(name)
             if categoryItems.isEmpty { model.showToast("这个分类暂时没有内容") }
         }
     }
@@ -248,16 +256,14 @@ struct PlaylistsView: View {
         loadingRandom = true
         Task { @MainActor in
             defer { loadingRandom = false }
-            let pool = model.recommended.isEmpty
-                ? ((try? await NetEaseAPI.shared.recommendedPlaylists(limit: 12)) ?? [])
-                : model.recommended
+            let pool = model.recommended
             guard let pick = pool.randomElement(),
-                  let detail = try? await NetEaseAPI.shared.playlistDetail(id: pick.id),
-                  !detail.songs.isEmpty else {
+                  let songs = try? await model.playlistSongs(for: pick),
+                  !songs.isEmpty else {
                 model.showToast("暂时没有拿到可播放的歌单")
                 return
             }
-            model.playAll(detail.songs)
+            model.playAll(songs)
         }
     }
 }

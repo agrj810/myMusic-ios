@@ -14,7 +14,7 @@ struct ChartsView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0) {
-                PageHeader(title: "榜单", subtitle: "网易云音乐 · \(model.chartsUpdated)") {
+                PageHeader(title: "榜单", subtitle: model.chartsUpdated) {
                     HStack(spacing: 2) {
                         CircleIconButton(icon: "checklist") {
                             model.showToast("多选在 iOS 版尚未接入")
@@ -26,7 +26,7 @@ struct ChartsView: View {
                 }
                 .padding(.top, 4)
 
-                SourceChips()
+                SourceChips(scope: .charts)
                     .padding(.top, 14)
 
                 chartCarousel
@@ -76,6 +76,10 @@ struct ChartsView: View {
         .background(theme.palette.surface)
         .task(id: model.charts.first?.id) {
             await loadFeatured()
+        }
+        .onChange(of: model.sourceID) { _ in
+            featured = nil
+            featuredSongs = []
         }
     }
 
@@ -143,16 +147,14 @@ struct ChartsView: View {
         featured = chart
         loadingFeatured = true
         defer { loadingFeatured = false }
-        if let result = try? await NetEaseAPI.shared.playlistDetail(id: chart.id) {
-            featuredSongs = result.songs
-        }
+        featuredSongs = (try? await model.chartSongs(for: chart)) ?? []
     }
 
     @MainActor
     private func playChart(_ chart: PlaylistItem) {
         Task {
-            if let result = try? await NetEaseAPI.shared.playlistDetail(id: chart.id) {
-                model.playAll(result.songs)
+            if let songs = try? await model.chartSongs(for: chart), !songs.isEmpty {
+                model.playAll(songs)
             } else {
                 model.showToast("榜单内容加载失败")
             }

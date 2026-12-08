@@ -3,21 +3,33 @@ import SwiftUI
 // MARK: - 音源筛选条
 
 struct SourceChips: View {
+    enum Scope { case charts, playlists }
+
+    var scope: Scope = .charts
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
+
+    private var sources: [SourceDescriptor] {
+        let enabled = Set(SourceRegistry.shared.enabledIDs)
+        return SourceCatalog.all.filter { source in
+            guard enabled.contains(source.id), source.available,
+                  let info = SourceRegistry.shared.provider(source.id)?.info else { return false }
+            switch scope {
+            case .charts:
+                return info.topLists || info.hotSongs
+            case .playlists:
+                return info.recommendedPlaylists || info.playlistCategories
+            }
+        }
+    }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(SourceCatalog.all) { source in
+                ForEach(sources) { source in
                     FilterChip(title: source.name, selected: model.sourceID == source.id) {
-                        if source.available {
-                            model.sourceID = source.id
-                        } else {
-                            model.showToast("\(source.name) · iOS 版尚未接入")
-                        }
+                        model.setBrowseSource(source.id)
                     }
-                    .opacity(source.available ? 1 : 0.55)
                 }
             }
             .padding(.horizontal, 20)

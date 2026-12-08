@@ -68,6 +68,10 @@ struct SettingsView: View {
             }
         }
         .background(theme.palette.surface)
+        .task {
+            let bytes = await PlaybackCache.shared.sizeBytes()
+            playbackCacheSize = bytes > 0 ? String(format: "%.1f MB", Double(bytes) / 1_048_576) : "0 MB"
+        }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
     }
@@ -112,6 +116,7 @@ struct SettingsDetailView: View {
     let section: SettingsSection
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
+    @State private var playbackCacheSize = "计算中…"
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -141,6 +146,10 @@ struct SettingsDetailView: View {
             }
         }
         .background(theme.palette.surface)
+        .task {
+            let bytes = await PlaybackCache.shared.sizeBytes()
+            playbackCacheSize = bytes > 0 ? String(format: "%.1f MB", Double(bytes) / 1_048_576) : "0 MB"
+        }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
     }
@@ -269,6 +278,29 @@ struct SettingsDetailView: View {
 
     private var sourcesSettings: some View {
         VStack(alignment: .leading, spacing: 14) {
+            SettingsCard(title: "音源管理") {
+                NavigationLink {
+                    SourceManagementView()
+                        .environmentObject(model)
+                        .environment(\.appTheme, theme)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 15, weight: .semibold))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("启停、排序与登录").font(.system(size: 15, weight: .medium))
+                            Text("当前启用 \(SourceRegistry.shared.enabledIDs.count) / \(SourceRegistry.shared.allIDs.count) 个音源")
+                                .font(.system(size: 11))
+                                .foregroundStyle(theme.palette.onSurfaceVariant)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(theme.palette.onSurfaceVariant)
+                    }
+                    .foregroundStyle(theme.palette.onSurface)
+                }
+                .buttonStyle(.plain)
+            }
             SettingsCard(title: "协议状态") {
                 ForEach(SourceCatalog.all) { source in
                     Button {
@@ -276,7 +308,11 @@ struct SettingsDetailView: View {
                             model.showToast("\(source.name) · iOS 版尚未接入")
                             return
                         }
-                        model.startLogin(source.id)
+                        if source.id == "lx" {
+                            model.push(.lxSources)
+                        } else {
+                            model.startLogin(source.id)
+                        }
                     } label: {
                         HStack(spacing: 12) {
                             ZStack {
@@ -296,7 +332,11 @@ struct SettingsDetailView: View {
                             }
                             Spacer()
                             if source.available {
-                                if model.isLoggedIn(source.id) {
+                                if source.id == "lx" {
+                                    Text(LxScriptStore.shared.hasEnabledScripts ? "已启用" : "未配置")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(theme.palette.primary)
+                                } else if model.isLoggedIn(source.id) {
                                     Text("已登录")
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(theme.palette.primary)
@@ -317,7 +357,7 @@ struct SettingsDetailView: View {
                     .buttonStyle(.plain)
                 }
             }
-            Text("网易云、music.op.wiki、QQ/Apple/Bilibili/YouTube Music（经 MHub）、酷我、酷狗、咪咕、Subsonic 已接入搜索/播放链路；JOOX、千千、5sing、Jamendo、Spotify、汽水、云听、洛雪仍在逐项移植。")
+            Text("18 个音源入口：网易云、MHub 及 QQ / Apple Music / Bilibili / YouTube Music 包装、酷我、酷狗、咪咕、Subsonic、5sing、云听、Jamendo、千千、JOOX、Spotify、汽水、洛雪解析源。洛雪与 Coda 相同，用解析端点换源，不内置 QuickJS；QQ / Apple / Bilibili / YouTube Music 仍是 MHub 包装，不是各自原生协议。")
                 .font(.system(size: 12))
                 .foregroundStyle(theme.palette.onSurfaceVariant)
                 .lineSpacing(3)
@@ -346,6 +386,13 @@ struct SettingsDetailView: View {
                 ActionRow(title: "清除封面缓存", subtitle: "内存与磁盘图片缓存") {
                     ImageStore.shared.clear()
                     model.showToast("封面缓存已清除")
+                }
+                ActionRow(title: "清除播放缓存", subtitle: playbackCacheSize + " · 上限 512 MB") {
+                    Task {
+                        await PlaybackCache.shared.clear()
+                        playbackCacheSize = "0 MB"
+                        model.showToast("播放缓存已清除")
+                    }
                 }
                 ActionRow(title: "清除搜索记录", subtitle: "只存在本机，不上传") {
                     model.clearSearchHistory()

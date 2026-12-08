@@ -32,6 +32,7 @@ final class SourceRegistry {
         register(SodaProvider())
         register(MiguProvider())
         register(SubsonicProvider())
+        register(LXProvider())
 
         for info in Self.placeholderInfos where providers[SourceCatalog.canonical(info.id)] == nil {
             register(UnavailableProvider(info: info, reason: "iOS 端尚未移植"))
@@ -64,7 +65,7 @@ final class SourceRegistry {
 
     /// 设置页顺序；未知 id 排到最后。
     func orderedInfos() -> [ProviderInfo] {
-        SourceCatalog.all.compactMap { provider($0.id)?.info }
+        order.compactMap { provider($0)?.info }
     }
 
     func isAvailable(_ id: String) -> Bool {
@@ -82,6 +83,48 @@ final class SourceRegistry {
         set {
             UserDefaults.standard.set(newValue, forKey: enabledKey)
         }
+    }
+
+    /// 全部音源的完整顺序（包含被关闭的），设置页排序用。
+    var allIDs: [String] { order }
+
+    func isEnabled(_ id: String) -> Bool {
+        let canonical = SourceCatalog.canonical(id)
+        if canonical == "lx" && !LxScriptStore.shared.hasEnabledScripts { return false }
+        return enabledIDs.contains(canonical)
+    }
+
+    func setEnabled(_ id: String, _ enabled: Bool) {
+        let canonical = SourceCatalog.canonical(id)
+        guard provider(canonical) != nil else { return }
+        var ids = enabledIDs
+        if enabled {
+            if !ids.contains(canonical) { ids.append(canonical) }
+        } else {
+            ids.removeAll { $0 == canonical }
+        }
+        enabledIDs = ids
+    }
+
+    /// 只调整完整顺序，再按当前启用集合保存启用顺序。
+    func moveSources(from offsets: IndexSet, to destination: Int) {
+        var ids = order
+        let moving = offsets.compactMap { ids.indices.contains($0) ? ids[$0] : nil }
+        var target = destination
+        for index in offsets where index < destination { target -= 1 }
+        for index in offsets.sorted(by: >) where ids.indices.contains(index) { ids.remove(at: index) }
+        ids.insert(contentsOf: moving, at: max(0, min(target, ids.count)))
+        order = ids
+        let enabled = Set(enabledIDs)
+        enabledIDs = ids.filter { enabled.contains($0) }
+    }
+
+    func moveSource(_ id: String, by offset: Int) {
+        let canonical = SourceCatalog.canonical(id)
+        guard let index = order.firstIndex(of: canonical), offset != 0 else { return }
+        let target = max(0, min(order.count - 1, index + offset))
+        guard target != index else { return }
+        moveSources(from: IndexSet(integer: index), to: target > index ? target + 1 : target)
     }
 
     func enabledProviders() -> [MusicSourceProvider] {

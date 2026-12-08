@@ -48,7 +48,9 @@ final class PlaybackResolver {
         if useCache, let cached = cache[cacheKey] { return cached }
 
         var attempts: [String] = []
-        let first = SourceCatalog.canonical(preferredSource ?? song.source)
+        let remembered = SourceCatalog.canonical(preferredSource ?? song.source)
+        let origin = SourceCatalog.canonical(song.source)
+        let first = registry.isEnabled(remembered) ? remembered : origin
         if let provider = registry.provider(first), !(provider is UnavailableProvider) {
             do {
                 let stream = try await provider.stream(cookie: cookie(for: first), song: song, quality: quality)
@@ -96,11 +98,17 @@ final class PlaybackResolver {
         guard !keyword.isEmpty else { return [] }
         let aggregated = await search.search(keyword: keyword, limit: 10)
         guard let hit = aggregated.songs.first(where: { sameRecording($0.song, song) }) else { return [] }
-        return hit.variants.compactMap { variant in
-            guard let provider = registry.provider(variant.source),
+        let order = registry.allIDs
+        return hit.variants.compactMap { variant -> (MusicSourceProvider, Song)? in
+            guard registry.isEnabled(variant.source),
+                  let provider = registry.provider(variant.source),
                   !(provider is UnavailableProvider),
                   provider.info.search else { return nil }
             return (provider, variant.song)
+        }.sorted { lhs, rhs in
+            let l = order.firstIndex(of: lhs.0.info.id) ?? Int.max
+            let r = order.firstIndex(of: rhs.0.info.id) ?? Int.max
+            return l < r
         }
     }
 

@@ -73,6 +73,8 @@ final class AppModel: ObservableObject {
     @Published var seedColor: Color = Brand.seed
     @Published var settings: AppSettings
     @Published var sourceID: String = "netease"
+    @Published var sourceOrder: [String] = []
+    @Published var sourceRevision = 0
     @Published var playbackQuality: AudioQuality = .auto
     @Published var autoSwitchSource = true
     @Published var loginTarget: LoginTarget?
@@ -96,24 +98,42 @@ final class AppModel: ObservableObject {
             settings = AppSettings()
         }
         searchHistory = UserDefaults.standard.stringArray(forKey: searchKey) ?? []
+        sourceOrder = SourceRegistry.shared.allIDs
 
         player.resolver = { [weak self] song in
             guard let self else { throw ProviderError.unavailable }
+            let remembered = UserDefaults.standard.string(forKey: "myMusic.songSource.\(song.id)")
             let resolved = try await self.playbackResolver.resolve(
                 song: song,
+                preferredSource: remembered,
                 quality: self.playbackQuality,
                 allowFallback: self.autoSwitchSource
             )
             guard let url = URL(string: resolved.stream.url) else { throw ProviderError.badURL }
-            return url
+            if resolved.didSwitch {
+                UserDefaults.standard.set(resolved.providerID,
+                                          forKey: "myMusic.songSource.\(song.id)")
+            }
+            return AudioPlayer.ResolvedTrack(song: resolved.song, url: url)
         }
         player.lyricsResolver = { song in
             let source = SourceCatalog.canonical(song.source)
-            guard let provider = SourceRegistry.shared.provider(source) else {
-                throw ProviderError.unsupported("歌词")
+            let cookieFor = { (id: String) in
+                UserDefaults.standard.string(forKey: "myMusic.cookie.\(SourceCatalog.canonical(id))") ?? ""
             }
-            let cookie = UserDefaults.standard.string(forKey: "myMusic.cookie.\(source)") ?? ""
-            return try await provider.lyrics(cookie: cookie, song: song)
+            if let provider = SourceRegistry.shared.provider(source),
+               let value = try? await provider.lyrics(cookie: cookieFor(source), song: song) {
+                return value
+            }
+            if let origin = song.extra["origin_source"], origin != source,
+               let provider = SourceRegistry.shared.provider(origin) {
+                var copy = song
+                copy.source = origin
+                copy.nativeID = song.extra["origin_id"] ?? song.nativeID
+                copy.id = "\(origin):\(copy.nativeID)"
+                return try await provider.lyrics(cookie: cookieFor(origin), song: copy)
+            }
+            throw ProviderError.unsupported("歌词")
         }
         player.onSongChange = { [weak self] song in
             guard let self else { return }
@@ -174,21 +194,57 @@ final class AppModel: ObservableObject {
     }
 
     func refreshCharts() {
+        let source = SourceCatalog.canonical(sourceID)
+        guard let provider = SourceRegistry.shared.provider(source),
+              SourceRegistry.shared.isEnabled(source),
+              !(provider is UnavailableProvider) else {
+            charts = []
+            chartsUpdated = "\(SourceCatalog.name(source)) · 未启用"
+            return
+        }
         chartsLoading = true
         Task { [weak self] in
             guard let self else { return }
             defer { self.chartsLoading = false }
             do {
-                let items = try await NetEaseAPI.shared.topLists()
-                self.charts = items
-                self.chartsUpdated = "刚刚更新"
+                if provider.info.topLists {
+                    let lists = try await provider.topLists(cookie: self.cookie(for: source))
+                    self.charts = lists.map {
+                        PlaylistItem(id: $0.id, source: $0.source, name: $0.name, cover: $0.cover,
+                                     trackCount: $0.trackCount, playCount: $0.playCount,
+                                     updateFrequency: $0.updateFrequency,
+                                     extra: ["kind": "toplist"])
+                    }
+                } else if provider.info.hotSongs {
+                    // 很多平台没有公开榜单接口，用该平台的热门单曲作为一张榜。
+                    self.charts = [PlaylistItem(
+                        id: "\(source):hot", source: source, name: "\(provider.info.name) 热门单曲",
+                        cover: "", trackCount: 50, playCount: 0,
+                        intro: "来自 \(provider.info.name) 的热门单曲",
+                        updateFrequency: "实时", extra: ["kind": "hot"]
+                    )]
+                } else {
+                    self.charts = []
+                }
+                self.chartsUpdated = self.charts.isEmpty
+                    ? "\(provider.info.name) · 暂无榜单"
+                    : "\(provider.info.name) · 刚刚更新"
             } catch {
+                self.charts = []
+                self.chartsUpdated = "\(provider.info.name) · 加载失败"
                 self.showToast(error.localizedDescription)
             }
         }
     }
 
     func loadRecommended(force: Bool = false) {
+        let source = SourceCatalog.canonical(sourceID)
+        guard let provider = SourceRegistry.shared.provider(source),
+              SourceRegistry.shared.isEnabled(source),
+              provider.info.recommendedPlaylists else {
+            recommended = []
+            return
+        }
         if recommendedLoading { return }
         if !recommended.isEmpty && !force { return }
         recommendedLoading = true
@@ -196,19 +252,123 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             defer { self.recommendedLoading = false }
             do {
-                self.recommended = try await NetEaseAPI.shared.recommendedPlaylists()
+                self.recommended = try await provider.recommendedPlaylists(cookie: self.cookie(for: source))
             } catch {
+                self.recommended = []
                 self.showToast(error.localizedDescription)
             }
         }
     }
 
     func loadCategories() {
-        guard categories.isEmpty else { return }
+        let source = SourceCatalog.canonical(sourceID)
+        guard let provider = SourceRegistry.shared.provider(source),
+              SourceRegistry.shared.isEnabled(source),
+              provider.info.playlistCategories else {
+            categories = []
+            return
+        }
+        if !categories.isEmpty && categories.first?.source == source { return }
         Task { [weak self] in
             guard let self else { return }
-            self.categories = (try? await NetEaseAPI.shared.categories()) ?? []
+            self.categories = (try? await provider.categories(cookie: self.cookie(for: source))) ?? []
         }
+    }
+
+    func loadCategory(_ name: String, page: Int = 1) async -> [PlaylistItem] {
+        let source = SourceCatalog.canonical(sourceID)
+        guard let provider = SourceRegistry.shared.provider(source),
+              SourceRegistry.shared.isEnabled(source),
+              provider.info.playlistCategories else { return [] }
+        return (try? await provider.categoryPlaylists(cookie: cookie(for: source), id: name,
+                                                       page: page, limit: 30)) ?? []
+    }
+
+    func chartSongs(for chart: PlaylistItem) async throws -> [Song] {
+        let source = SourceCatalog.canonical(chart.source)
+        guard let provider = SourceRegistry.shared.provider(source),
+              SourceRegistry.shared.isEnabled(source) else { throw ProviderError.unavailable }
+        let cookie = cookie(for: source)
+        if chart.extra["kind"] == "hot" {
+            return try await provider.hotSongs(cookie: cookie, limit: 50)
+        }
+        let rawID = chart.id.split(separator: ":").last.map(String.init) ?? chart.id
+        if provider.info.topListSongs {
+            return try await provider.topListSongs(cookie: cookie, id: rawID)
+        }
+        if provider.info.playlistSongs {
+            return try await provider.playlistSongs(cookie: cookie, id: rawID)
+        }
+        throw ProviderError.unavailable
+    }
+
+    func playlistSongs(for item: PlaylistItem) async throws -> [Song] {
+        let source = SourceCatalog.canonical(item.source)
+        guard let provider = SourceRegistry.shared.provider(source),
+              SourceRegistry.shared.isEnabled(source),
+              provider.info.playlistSongs else { throw ProviderError.unavailable }
+        let providerID = source == "mhub" ? item.id
+            : (item.id.split(separator: ":").last.map(String.init) ?? item.id)
+        return try await provider.playlistSongs(cookie: cookie(for: source), id: providerID)
+    }
+
+    // MARK: - 音源选择 / 启停 / 排序
+
+    var enabledSourceIDs: [String] {
+        sourceOrder.filter { SourceRegistry.shared.isEnabled($0) && SourceRegistry.shared.isAvailable($0) }
+    }
+
+    var chartSourceIDs: [String] {
+        enabledSourceIDs.filter {
+            guard let info = SourceRegistry.shared.provider($0)?.info else { return false }
+            return info.topLists || info.hotSongs
+        }
+    }
+
+    var playlistSourceIDs: [String] {
+        enabledSourceIDs.filter {
+            guard let info = SourceRegistry.shared.provider($0)?.info else { return false }
+            return info.recommendedPlaylists || info.playlistCategories
+        }
+    }
+
+    func setBrowseSource(_ id: String) { selectSource(id) }
+
+    func selectSource(_ id: String) {
+        let canonical = SourceCatalog.canonical(id)
+        guard SourceRegistry.shared.isEnabled(canonical) else {
+            showToast("\(SourceCatalog.name(canonical)) 已在设置里关闭")
+            return
+        }
+        guard sourceID != canonical else { return }
+        sourceID = canonical
+        charts = []
+        recommended = []
+        categories = []
+        refreshCharts()
+        loadRecommended(force: true)
+        loadCategories()
+    }
+
+    func reloadSourceOrder() {
+        sourceOrder = SourceRegistry.shared.allIDs
+        sourceRevision += 1
+        if !SourceRegistry.shared.isEnabled(sourceID) {
+            sourceID = enabledSourceIDs.first ?? "netease"
+        }
+        refreshCharts()
+        loadRecommended(force: true)
+        loadCategories()
+    }
+
+    func setSourceEnabled(_ id: String, _ enabled: Bool) {
+        SourceRegistry.shared.setEnabled(id, enabled)
+        reloadSourceOrder()
+    }
+
+    func moveSource(_ id: String, offset: Int) {
+        SourceRegistry.shared.moveSource(id, by: offset)
+        reloadSourceOrder()
     }
 
     // MARK: - 播放

@@ -168,6 +168,8 @@ struct SongRow: View {
     var showsCover: Bool = true
     var selecting: Bool = false
     var selected: Bool = false
+    var badges: [String] = []
+    var availability: AvailabilityStatus? = nil
     var onTap: () -> Void
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
@@ -213,6 +215,30 @@ struct SongRow: View {
                     .font(.system(size: 13))
                     .foregroundStyle(theme.palette.onSurfaceVariant)
                     .lineLimit(1)
+                if !badges.isEmpty || availability != nil {
+                    HStack(spacing: 4) {
+                        if let availability {
+                            Text(availability.label)
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(availability == .full ? theme.palette.primary
+                                                 : theme.palette.onSurfaceVariant)
+                                .padding(.horizontal, 5).padding(.vertical, 1.5)
+                                .background(Capsule().fill(theme.palette.surfaceContainerHigh))
+                        }
+                        ForEach(Array(badges.prefix(3).enumerated()), id: \.offset) { _, badge in
+                            Text(badge)
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(theme.palette.onSurfaceVariant)
+                                .padding(.horizontal, 5).padding(.vertical, 1.5)
+                                .background(Capsule().fill(theme.palette.surfaceContainerHigh))
+                        }
+                        if badges.count > 3 {
+                            Text("+\(badges.count - 3)")
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(theme.palette.onSurfaceVariant)
+                        }
+                    }
+                }
             }
             Spacer(minLength: 4)
             if isCurrent {

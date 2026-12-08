@@ -247,6 +247,53 @@ final class MHubProvider: MusicSourceProvider {
         return LRCParser.parse(original: plain, translation: nil)
     }
 
+    func playlistSongs(cookie: String, id: String) async throws -> [Song] {
+        var value = id
+        if value.hasPrefix("mhub:") { value = String(value.dropFirst(5)) }
+        if value.hasPrefix("rec:") { value = String(value.dropFirst(4)) }
+        guard !value.isEmpty else { throw ProviderError.api("music.op.wiki 歌单 id 为空") }
+        let resolved = try await resolveCollection(url: value)
+        return resolved
+    }
+
+    private func stringValue(_ value: Any?) -> String {
+        if let value = value as? String { return value }
+        if let value = value as? NSNumber { return value.stringValue }
+        return ""
+    }
+
+    private func resolveCollection(url: String) async throws -> [Song] {
+        let request = "\(base)/api/v1/collections/resolve?platform=applemusic&url=\(ProviderHTTP.encode(url))"
+        let result = try await http.get(request, headers: ["Accept": "application/json"])
+        guard let root = result.jsonObject,
+              let items = root["items"] as? [[String: Any]] else {
+            throw ProviderError.api("music.op.wiki 歌单解析失败")
+        }
+        let songs = items.compactMap { item -> Song? in
+            let sourceId = stringValue(item["id"])
+            guard !sourceId.isEmpty else { return nil }
+            let rawPlatform = stringValue(item["platform"])
+            let platform = rawPlatform.isEmpty ? "applemusic" : rawPlatform
+            let title = stringValue(item["song"])
+            let fallbackTitle = stringValue(item["title"])
+            let singer = stringValue(item["singer"])
+            let fallbackSinger = stringValue(item["artist"])
+            return Song(
+                id: "mhub:\(platform):\(sourceId)",
+                source: "mhub",
+                nativeID: sourceId,
+                name: title.isEmpty ? fallbackTitle : title,
+                artist: singer.isEmpty ? fallbackSinger : singer,
+                cover: stringValue(item["cover"]),
+                ext: "m4a",
+                link: songLink(platform: platform, id: sourceId),
+                extra: ["platform": platform]
+            )
+        }
+        if songs.isEmpty { throw ProviderError.empty }
+        return songs
+    }
+
     func recommendedPlaylists(cookie: String) async throws -> [PlaylistItem] {
         let url = "\(base)/api/v1/recommendations/home?platform=applemusic&limit=20"
         let result = try await http.get(url, headers: ["Accept": "application/json"])

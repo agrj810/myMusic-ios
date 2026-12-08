@@ -274,9 +274,14 @@ struct PlaylistDetailView: View {
         loading = true
         failed = false
         let cookie = model.cookie(for: source)
-        if let provider = SourceRegistry.shared.provider(source),
+        let providerID = source == "mhub" ? item.id : rawID
+        if item.extra["kind"] == "hot",
+           let value = try? await model.chartSongs(for: item), !value.isEmpty {
+            songs = value
+            failed = false
+        } else if let provider = SourceRegistry.shared.provider(source),
            provider.info.playlistSongs,
-           let value = try? await provider.playlistSongs(cookie: cookie, id: rawID),
+           let value = try? await provider.playlistSongs(cookie: cookie, id: providerID),
            !value.isEmpty {
             songs = value
             failed = false

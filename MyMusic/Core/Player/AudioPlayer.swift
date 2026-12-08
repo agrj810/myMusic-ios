@@ -8,7 +8,7 @@ import UIKit
 /// Android 版用 ExoPlayer/Media3，iOS 侧对应 AVPlayer；均衡器等后续可用 AVAudioEngine 接。
 @MainActor
 final class AudioPlayer: NSObject, ObservableObject {
-    enum RepeatMode: String, CaseIterable, Identifiable {
+    enum RepeatMode: String, CaseIterable, Identifiable, Codable {
         case sequence
         case repeatOne
         case shuffle
@@ -43,8 +43,13 @@ final class AudioPlayer: NSObject, ObservableObject {
     @Published var repeatMode: RepeatMode = .sequence
     @Published private(set) var sleepTimerEnd: Date?
 
-    /// AppModel 注入：平台歌曲 → 可播放 URL。本地歌曲自己解析。
-    var resolver: (@MainActor (Song) async throws -> URL)?
+    struct ResolvedTrack {
+        var song: Song
+        var url: URL
+    }
+
+    /// AppModel 注入：平台歌曲 → 可播放 URL 与换源后的歌曲。本地歌曲自己解析。
+    var resolver: (@MainActor (Song) async throws -> ResolvedTrack)?
     /// AppModel 注入：按歌曲所属音源取歌词；为空时回退到网易云公开接口。
     var lyricsResolver: (@MainActor (Song) async throws -> LyricDoc)?
     /// 切歌回调（主题取色、最近播放、预加载下一首）。
@@ -61,6 +66,9 @@ final class AudioPlayer: NSObject, ObservableObject {
     private var loadTask: Task<Void, Never>?
     private var resolvedURLs: [String: URL] = [:]
     private var sleepTimerTask: Task<Void, Never>?
+    private var restoredPosition: Double = 0
+    private var lastPersist = Date.distantPast
+    private let queueKey = "myMusic.playbackQueue.v2"
 
     var progress: Double {
         guard duration > 0 else { return 0 }
@@ -75,6 +83,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         configureRemoteCommands()
         installTimeObserver()
         installNotifications()
+        restoreQueue()
     }
 
     // MARK: - 对外操作
@@ -85,6 +94,8 @@ final class AudioPlayer: NSObject, ObservableObject {
         index = min(max(0, startAt), songs.count - 1)
         current = songs[index]
         resolvedURLs = [:]
+        restoredPosition = 0
+        persistQueue()
         Task { await loadCurrent(autoPlay: true) }
     }
 
@@ -101,10 +112,15 @@ final class AudioPlayer: NSObject, ObservableObject {
         player.pause()
         isPlaying = false
         updateNowPlaying()
+        persistQueue()
     }
 
     func resume() {
         guard current != nil else { return }
+        if player.currentItem == nil {
+            Task { await loadCurrent(autoPlay: true) }
+            return
+        }
         player.play()
         isPlaying = true
         updateNowPlaying()
@@ -141,6 +157,8 @@ final class AudioPlayer: NSObject, ObservableObject {
         guard queue.indices.contains(newIndex) else { return }
         index = newIndex
         current = queue[newIndex]
+        restoredPosition = 0
+        persistQueue()
         Task { await loadCurrent(autoPlay: true) }
     }
 
@@ -157,6 +175,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
         let target = min(max(0, index) + 1, queue.count)
         queue.insert(song, at: target)
+        persistQueue()
     }
 
     func jump(to song: Song) {
@@ -166,6 +185,7 @@ final class AudioPlayer: NSObject, ObservableObject {
             queue.insert(song, at: min(index + 1, queue.count))
             select(index: queue.firstIndex(where: { $0.id == song.id }) ?? 0)
         }
+        persistQueue()
     }
 
     func seek(to seconds: Double) {
@@ -176,6 +196,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         position = target
         refreshActiveLyric()
         updateNowPlaying()
+        persistQueue()
     }
 
     func clearError() { errorMessage = nil }
@@ -207,7 +228,13 @@ final class AudioPlayer: NSObject, ObservableObject {
 
     func removeFromQueue(at offsets: IndexSet) {
         queue.remove(atOffsets: offsets)
-        if queue.isEmpty { stop() }
+        if queue.isEmpty {
+            stop()
+            return
+        }
+        index = min(index, queue.count - 1)
+        current = queue[index]
+        persistQueue()
     }
 
     func stop() {
@@ -224,12 +251,13 @@ final class AudioPlayer: NSObject, ObservableObject {
         duration = 0
         position = 0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        UserDefaults.standard.removeObject(forKey: queueKey)
     }
 
     // MARK: - 加载
 
     private func loadCurrent(autoPlay: Bool) async {
-        guard let song = current else { return }
+        guard var song = current else { return }
         loadTask?.cancel()
         isLoading = true
         errorMessage = nil
@@ -243,26 +271,54 @@ final class AudioPlayer: NSObject, ObservableObject {
                 let url: URL
                 if let local = song.localPath, FileManager.default.fileExists(atPath: local) {
                     url = URL(fileURLWithPath: local)
+                } else if let cached = await PlaybackCache.shared.cachedFile(for: song) {
+                    url = cached
                 } else if let cached = self.resolvedURLs[song.id] {
                     url = cached
                 } else {
                     guard let resolver = self.resolver else { throw MusicAPIError.unavailable }
-                    url = try await resolver(song)
+                    let resolved = try await resolver(song)
+                    url = resolved.url
+                    if resolved.song.source != song.source || resolved.song.nativeID != song.nativeID {
+                        var played = resolved.song
+                        played.extra["origin_source"] = song.source
+                        played.extra["origin_id"] = song.nativeID
+                        self.queue[self.index] = played
+                        self.current = played
+                        song = played
+                    }
                     self.resolvedURLs[song.id] = url
                 }
                 try Task.checkCancellation()
                 let item = AVPlayerItem(url: url)
                 self.player.replaceCurrentItem(with: item)
                 self.duration = max(song.durationSeconds, 0)
+                if self.restoredPosition > 0 {
+                    let resumeAt = self.restoredPosition
+                    self.restoredPosition = 0
+                    self.player.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600),
+                                     toleranceBefore: .zero, toleranceAfter: .zero)
+                    self.position = resumeAt
+                }
                 if autoPlay {
                     self.player.play()
                     self.isPlaying = true
+                    if !url.isFileURL {
+                        Task { [weak self] in
+                            try? await Task.sleep(nanoseconds: 5_000_000_000)
+                            guard let self else { return }
+                            let actual = CMTimeGetSeconds(self.player.currentItem?.duration ?? .zero)
+                            guard actual.isFinite, actual > 61 else { return }
+                            await PlaybackCache.shared.store(remoteURL: url, song: song)
+                        }
+                    }
                 }
                 self.isLoading = false
                 self.onSongChange?(song)
                 self.updateNowPlaying()
                 self.loadLyrics(for: song)
                 self.prefetchNextURL()
+                self.persistQueue()
             } catch is CancellationError {
                 return
             } catch {
@@ -306,6 +362,38 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
     }
 
+    // MARK: - 队列持久化
+
+    private struct QueueSnapshot: Codable {
+        var queue: [Song]
+        var index: Int
+        var position: Double
+        var repeatMode: RepeatMode
+    }
+
+    private func persistQueue() {
+        guard !queue.isEmpty else { return }
+        lastPersist = Date()
+        let snapshot = QueueSnapshot(queue: queue, index: index, position: position,
+                                     repeatMode: repeatMode)
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        UserDefaults.standard.set(data, forKey: queueKey)
+    }
+
+    private func restoreQueue() {
+        guard let data = UserDefaults.standard.data(forKey: queueKey),
+              let snapshot = try? JSONDecoder().decode(QueueSnapshot.self, from: data),
+              !snapshot.queue.isEmpty else { return }
+        queue = snapshot.queue
+        index = min(max(0, snapshot.index), queue.count - 1)
+        current = queue[index]
+        repeatMode = snapshot.repeatMode
+        restoredPosition = max(0, snapshot.position)
+        position = restoredPosition
+        duration = current?.durationSeconds ?? 0
+        isPlaying = false
+    }
+
     // MARK: - 进度与歌词
 
     private func installTimeObserver() {
@@ -324,6 +412,9 @@ final class AudioPlayer: NSObject, ObservableObject {
                     if value.isFinite, value > 0 { self.duration = value }
                 }
                 self.refreshActiveLyric()
+                if self.isPlaying, Date().timeIntervalSince(self.lastPersist) > 8 {
+                    self.persistQueue()
+                }
             }
         }
     }

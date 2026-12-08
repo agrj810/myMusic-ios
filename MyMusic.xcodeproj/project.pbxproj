@@ -18,6 +18,7 @@
 		35D64A15AA981096DAA80672 /* ProviderModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ACD4D0B980E2E5AEE2F1201 /* ProviderModels.swift */; };
 		4471427D8B2608508C178060 /* PosterWallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88874710AAF3D1B63A5CD839 /* PosterWallView.swift */; };
 		4E1F2B129E18C98A36D137CB /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81A1FF21535C6AC7F70B8827 /* LibraryView.swift */; };
+		4FDF4013AB7D45B5BD5A0C05 /* LXProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36C3481EB999C0A6BB2CE470 /* LXProvider.swift */; };
 		513F4575935B6AD186E29F8D /* JooxProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F92B4DB6B04AB0090A3ACB2B /* JooxProvider.swift */; };
 		561F46CE9286A86DDF064DCE /* NeteaseProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4D747A79B1113BD78B93D59 /* NeteaseProvider.swift */; };
 		578A43F685EF8895D48B792A /* SyncSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A29419CB2AB47BFCEFE3ADC /* SyncSettingsView.swift */; };
@@ -59,6 +60,11 @@
 		F29F4015A212A3774269211D /* PlaybackResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38D64EC88BDC9FEBF0273B3F /* PlaybackResolver.swift */; };
 		F31E24B13AB04049784BB35D /* MyMusicApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EACA24C574A614CD5296D6F5 /* MyMusicApp.swift */; };
 		FB7107A357B09ED4B8DB159B /* ImageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEB74D791F8800888A0C0D50 /* ImageStore.swift */; };
+		F1EF4B80DC2DA6D0FEE6B112 /* LxScriptStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F4A68651EE51DDE8565B193 /* LxScriptStore.swift */; };
+		B5A69E9A9EFF07C71CE222B4 /* LinkParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C9F496C4A0E592BF5FF59E /* LinkParser.swift */; };
+		53DDA188B756E07B248E23B2 /* PlaybackCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652007B4C60B4035B133992B /* PlaybackCache.swift */; };
+		A3472D0F77CCE67E14D6FB0C /* SourceManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9426ED8939195911AF8A88EC /* SourceManagementView.swift */; };
+		311697E1C802A63AACA1EA41 /* LxSourceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D30B19ABF1CCA33506B49DD7 /* LxSourceView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -75,6 +81,7 @@
 		27984FF6A714C887DDEDD62B /* SourceRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SourceRegistry.swift; path = SourceRegistry.swift; sourceTree = "<group>"; };
 		2EB14258B1EF74A8E4E1BC37 /* AggregateSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AggregateSearch.swift; path = AggregateSearch.swift; sourceTree = "<group>"; };
 		34114D1EAB22DDFF40FB0C9B /* CommentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CommentsView.swift; path = MyMusic/UI/Detail/CommentsView.swift; sourceTree = SOURCE_ROOT; };
+		36C3481EB999C0A6BB2CE470 /* LXProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LXProvider.swift; path = MyMusic/Core/Sources/LXProvider.swift; sourceTree = SOURCE_ROOT; };
 		3884DEB6462F8BFCEA64B0D4 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		38D64EC88BDC9FEBF0273B3F /* PlaybackResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlaybackResolver.swift; path = PlaybackResolver.swift; sourceTree = "<group>"; };
 		3FAA4762AAA03F0978C45526 /* LibrarySync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LibrarySync.swift; path = MyMusic/Core/Library/LibrarySync.swift; sourceTree = SOURCE_ROOT; };
@@ -119,6 +126,11 @@
 		F87526B54A5AE10023F10092 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		F92B4DB6B04AB0090A3ACB2B /* JooxProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = JooxProvider.swift; path = MyMusic/Core/Sources/JooxProvider.swift; sourceTree = SOURCE_ROOT; };
 		FF3AF3113724FE6A3E8D1E34 /* PlaylistsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistsView.swift; sourceTree = "<group>"; };
+		9F4A68651EE51DDE8565B193 /* LxScriptStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LxScriptStore.swift; path = MyMusic/Core/Sources/LxScriptStore.swift; sourceTree = SOURCE_ROOT; };
+		D6C9F496C4A0E592BF5FF59E /* LinkParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LinkParser.swift; path = MyMusic/Core/Aggregation/LinkParser.swift; sourceTree = SOURCE_ROOT; };
+		652007B4C60B4035B133992B /* PlaybackCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlaybackCache.swift; path = MyMusic/Core/Player/PlaybackCache.swift; sourceTree = SOURCE_ROOT; };
+		9426ED8939195911AF8A88EC /* SourceManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SourceManagementView.swift; path = MyMusic/UI/Settings/SourceManagementView.swift; sourceTree = SOURCE_ROOT; };
+		D30B19ABF1CCA33506B49DD7 /* LxSourceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LxSourceView.swift; path = MyMusic/UI/Settings/LxSourceView.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -146,6 +158,7 @@
 		09FCB400E8257C579E81BBD0 /* Player */ = {
 			isa = PBXGroup;
 			children = (
+				652007B4C60B4035B133992B /* PlaybackCache.swift */,
 				144521017861338C1FE34CD7 /* AudioPlayer.swift */,
 			);
 			path = Player;
@@ -275,6 +288,8 @@
 				F92B4DB6B04AB0090A3ACB2B /* JooxProvider.swift */,
 				AD024FD48A64AB9FE7D5D792 /* SpotifyProvider.swift */,
 				A7E34A83AD9DC499D5CF8A02 /* SodaProvider.swift */,
+				36C3481EB999C0A6BB2CE470 /* LXProvider.swift */,
+				9F4A68651EE51DDE8565B193 /* LxScriptStore.swift */,
 			);
 			name = Sources;
 			path = Sources;
@@ -345,6 +360,8 @@
 				A6BF9BCC98ED3BF244385BFC /* SettingsView.swift */,
 				55C54F7D8BD4765A89AAAE96 /* SourceLoginView.swift */,
 				4A29419CB2AB47BFCEFE3ADC /* SyncSettingsView.swift */,
+				9426ED8939195911AF8A88EC /* SourceManagementView.swift */,
+				D30B19ABF1CCA33506B49DD7 /* LxSourceView.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -375,6 +392,7 @@
 			children = (
 				2EB14258B1EF74A8E4E1BC37 /* AggregateSearch.swift */,
 				38D64EC88BDC9FEBF0273B3F /* PlaybackResolver.swift */,
+				D6C9F496C4A0E592BF5FF59E /* LinkParser.swift */,
 			);
 			name = Aggregation;
 			path = Aggregation;
@@ -501,6 +519,12 @@
 				513F4575935B6AD186E29F8D /* JooxProvider.swift in Sources */,
 				19784B97846A96F31D1053DA /* SpotifyProvider.swift in Sources */,
 				0B7B4C8C9E260667B3836E17 /* SodaProvider.swift in Sources */,
+				4FDF4013AB7D45B5BD5A0C05 /* LXProvider.swift in Sources */,
+				311697E1C802A63AACA1EA41 /* LxSourceView.swift in Sources */,
+				A3472D0F77CCE67E14D6FB0C /* SourceManagementView.swift in Sources */,
+				53DDA188B756E07B248E23B2 /* PlaybackCache.swift in Sources */,
+				B5A69E9A9EFF07C71CE222B4 /* LinkParser.swift in Sources */,
+				F1EF4B80DC2DA6D0FEE6B112 /* LxScriptStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -11,14 +11,13 @@
 
 GitHub Actions 在 `macos-15-intel` 上使用 Xcode 16.4 / iPhoneOS 18.5 SDK 编译，产物是**未签名 IPA**：
 
-- Release：[`ios-v1.2.0`](https://github.com/agrj810/myMusic-ios/releases/tag/ios-v1.2.0)
-- IPA：[`myMusic-fullport.ipa`](https://github.com/agrj810/myMusic-ios/releases/download/ios-v1.2.0/myMusic-fullport.ipa)
-- 构建记录：[`Selfhost Full Port Build 1.4`](https://github.com/agrj810/myMusic-ios/actions/runs/48062882349)
-- 本地副本：`dist/myMusic-ios-1.2.0-unsigned.ipa`
+- Release：[`ios-v1.4.0`](https://github.com/agrj810/myMusic-ios/releases/tag/ios-v1.4.0)（构建完成后由 Actions 发布）
+- IPA：`myMusic-fullport.ipa`
+- 本地副本：`dist/myMusic-ios-1.4.0-unsigned.ipa`
 
 ```text
 bundle id : com.github.mytv.music.ios
-version   : 1.2.0 (3)
+version   : 1.4.0 (5)
 minimum   : iOS 16.0
 arch      : arm64
 signing   : unsigned
@@ -31,13 +30,16 @@ signing   : unsigned
 ### 音源与聚合
 
 - 18 个上游音源入口已注册到“音乐源”设置页，可单独启停。
-- 已落地的 17 个：网易云、MHub（music.op.wiki）、QQ / Apple Music / Bilibili / YouTube Music（通过 MHub 平台包装）、酷我、酷狗、咪咕、Subsonic、5sing、云听、Jamendo、千千、JOOX、Spotify（需 access token，仅试听）、汽水音乐（匿名搜索/试听）。
+- 已落地的 18 个：网易云、MHub（music.op.wiki）、QQ / Apple Music / Bilibili / YouTube Music（通过 MHub 平台包装）、酷我、酷狗、咪咕、Subsonic、5sing、云听、Jamendo、千千、JOOX、Spotify（需 access token，仅试听）、汽水音乐（匿名搜索/试听）、洛雪解析源（Coda 同款端点换源，不内置 QuickJS）。
+- 音乐源设置：启停、拖动排序、单源上下移；关闭的源不参与聚合搜索与自动换源，排序决定换源优先级。
 - 网易云：搜索分页、歌单/专辑/歌手搜索、榜单、歌单详情、推荐歌单、分类、链接解析、取流、音质、LRC 歌词、扫码登录、账号资料、歌曲评论。
 - 酷我：搜索、320k 取流、歌词、歌单/专辑/歌手搜索、专辑曲目与详情、链接解析。
 - 咪咕：搜索、HQ 320k 取流、歌词、专辑/歌手搜索、专辑曲目与详情。
 - 酷狗：搜索、KRC 歌词解码、歌单/专辑/歌手搜索；受版权限制时返回空 `url`，交给自动换源。
 - Subsonic / Navidrome / Airsonic：`search3`、`stream`、`getLyrics`、`getAlbum`、`getPlaylist`、`getCoverArt`。
-- 聚合搜索：多源结果合并、同曲去重；播放失败按优先级自动换源，网易云无版权时可切到 tencent / 酷我等源。
+- 聚合搜索：单曲 / 歌单 / 专辑 / 歌手四类都搜全部启用源；同曲合并并标出「完整 / 试听 / VIP / 无音源」，展开可看失败源。支持粘贴网易云、QQ、酷狗、酷我、B 站、Spotify、Apple Music、YouTube Music 链接直接打开。
+- 自动换源：按设置里的音源顺序依次尝试，记忆本曲成功来源；网易云无版权时可切到 tencent / 酷我等源。
+- 队列持久化：退出后恢复上次队列、进度与播放模式；播放缓存落盘，30 秒试听不会污染缓存，超过 512 MB 按 LRU 清理。
 - 播放音质选择：自动 / 标准 / 高 / 无损，按源实际能力请求。
 
 ### 界面与资料库

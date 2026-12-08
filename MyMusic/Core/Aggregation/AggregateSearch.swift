@@ -35,6 +35,8 @@ struct AggregatedSearchResult: Sendable {
     var albums: [AlbumSummary] = []
     var artists: [PlaylistItem] = []
     var errors: [String] = []
+    var searchedSources: [String] = []
+    var failedSources: [String] = []
 }
 
 /// 聚合搜索：同一录音合并成一条，平台差异放进 variants。
@@ -42,9 +44,11 @@ struct AggregatedSearchResult: Sendable {
 @MainActor
 final class AggregateSearchEngine {
     private let registry: SourceRegistry
+    private let cookieProvider: ((String) -> String)?
 
-    init(registry: SourceRegistry? = nil) {
+    init(registry: SourceRegistry? = nil, cookieProvider: ((String) -> String)? = nil) {
         self.registry = registry ?? .shared
+        self.cookieProvider = cookieProvider
     }
 
     func search(keyword: String, limit: Int = 20) async -> AggregatedSearchResult {
@@ -56,20 +60,42 @@ final class AggregateSearchEngine {
         }
         guard !providers.isEmpty else { return AggregatedSearchResult() }
 
-        let batches = await withTaskGroup(of: [Song].self) { group -> [[Song]] in
+        let cookieFor: @Sendable (String) -> String = { [cookieProvider] source in
+            cookieProvider?(source) ?? ""
+        }
+        let batches = await withTaskGroup(of: (String, Result<[Song], Error>).self) { group in
             for provider in providers {
                 group.addTask {
-                    (try? await provider.searchSongs(cookie: "", keyword: keyword, page: 1, limit: limit))?.songs ?? []
+                    let cookie = cookieFor(provider.info.id)
+                    do {
+                        let page = try await provider.searchSongs(cookie: cookie, keyword: keyword,
+                                                                  page: 1, limit: limit)
+                        return (provider.info.name, .success(page.songs))
+                    } catch {
+                        return (provider.info.name, .failure(error))
+                    }
                 }
             }
-            var values: [[Song]] = []
-            for await songs in group { values.append(songs) }
+            var values: [(String, Result<[Song], Error>)] = []
+            for await value in group { values.append(value) }
             return values
+        }
+
+        var errors: [String] = []
+        var failedSources: [String] = []
+        var songs: [Song] = []
+        for (name, result) in batches {
+            switch result {
+            case .success(let value): songs.append(contentsOf: value)
+            case .failure(let error):
+                failedSources.append(name)
+                errors.append("\(name)：\(error.localizedDescription)")
+            }
         }
 
         var grouped: [String: AggregatedSong] = [:]
         var order: [String] = []
-        for song in batches.flatMap({ $0 }) {
+        for song in songs {
             let key = matchKey(song)
             let variant = SourceVariant(source: song.source, song: song, status: status(of: song))
             if var existing = grouped[key] {
@@ -83,24 +109,50 @@ final class AggregateSearchEngine {
             }
         }
 
-        let songs = order.compactMap { grouped[$0] }.sorted { lhs, rhs in
-            // 有完整音源的优先；同状态按歌名稳定排序。
+        let merged = order.compactMap { key -> AggregatedSong? in
+            guard var value = grouped[key] else { return nil }
+            // 试听/VIP/无源排在完整之后，合并条目的主音源取最优 variant。
+            value.variants.sort { lhs, rhs in
+                let rank: (AvailabilityStatus) -> Int = { status in
+                    switch status {
+                    case .full: return 0
+                    case .preview: return 1
+                    case .vip: return 2
+                    case .unavailable: return 3
+                    }
+                }
+                if rank(lhs.status) != rank(rhs.status) { return rank(lhs.status) < rank(rhs.status) }
+                return lhs.source < rhs.source
+            }
+            if let best = value.variants.first { value.song = best.song }
+            return value
+        }.sorted { lhs, rhs in
             let l = lhs.variants.contains(where: { $0.status == .full }) ? 1 : 0
             let r = rhs.variants.contains(where: { $0.status == .full }) ? 1 : 0
             if l != r { return l > r }
             return lhs.song.name.localizedStandardCompare(rhs.song.name) == .orderedAscending
         }
 
-        let playlists = await collect(providers: providers, limit: limit) { provider in
-            (try? await provider.searchPlaylists(cookie: "", keyword: keyword, page: 1, limit: limit)) ?? []
+        let playlistProviders = providers.filter { $0.info.searchPlaylist }
+        let albumProviders = providers.filter { $0.info.searchAlbum }
+        let artistProviders = providers.filter { $0.info.searchArtist }
+        let cookie: @Sendable (String) -> String = { source in cookieFor(source) }
+        let playlists = await collect(providers: playlistProviders, limit: limit) { provider in
+            (try? await provider.searchPlaylists(cookie: cookie(provider.info.id),
+                                                  keyword: keyword, page: 1, limit: limit)) ?? []
         }
-        let albums = await collect(providers: providers, limit: limit) { provider in
-            (try? await provider.searchAlbums(cookie: "", keyword: keyword, page: 1, limit: limit)) ?? []
+        let albums = await collect(providers: albumProviders, limit: limit) { provider in
+            (try? await provider.searchAlbums(cookie: cookie(provider.info.id),
+                                               keyword: keyword, page: 1, limit: limit)) ?? []
         }
-        let artists = await collect(providers: providers, limit: limit) { provider in
-            (try? await provider.searchArtists(cookie: "", keyword: keyword, page: 1, limit: limit)) ?? []
+        let artists = await collect(providers: artistProviders, limit: limit) { provider in
+            (try? await provider.searchArtists(cookie: cookie(provider.info.id),
+                                                keyword: keyword, page: 1, limit: limit)) ?? []
         }
-        return AggregatedSearchResult(songs: songs, playlists: playlists, albums: albums, artists: artists)
+        return AggregatedSearchResult(songs: merged, playlists: playlists, albums: albums,
+                                      artists: artists, errors: errors,
+                                      searchedSources: providers.map { $0.info.name },
+                                      failedSources: failedSources)
     }
 
     private func collect<T>(providers: [MusicSourceProvider], limit: Int,

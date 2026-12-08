@@ -98,7 +98,6 @@ struct SearchView: View {
             ForEach(Tab.allCases) { entry in
                 Button {
                     tab = entry
-                    if hasSearched, !keyword.isEmpty { submit() }
                 } label: {
                     Text(entry.rawValue)
                         .font(.system(size: 14, weight: .semibold))
@@ -158,14 +157,15 @@ struct SearchView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .padding(.top, model.searchHistory.isEmpty ? 0 : 8)
 
-            Text("单曲搜索已接入网易云 + music.op.wiki 聚合；其余平台仍在逐项移植。歌单、专辑、歌手目前仍走网易云公开接口。")
+            Text("单曲、歌单、专辑、歌手同时搜索已启用的 \(SourceRegistry.shared.enabledIDs.count) 个音源；同一录音会合并成一条，并标出完整、试听、VIP、无音源。")
                 .font(.system(size: 13))
                 .foregroundStyle(theme.palette.onSurfaceVariant)
                 .lineSpacing(3)
 
-            Text("搜索历史只保存在本机，不上传，也不参与歌单同步。")
+            Text("支持粘贴网易云、QQ 音乐、酷狗、酷我、B 站、Spotify、Apple Music、YouTube Music 的分享链接直接打开。搜索历史只保存在本机。")
                 .font(.system(size: 12))
                 .foregroundStyle(theme.palette.onSurfaceVariant.opacity(0.8))
+                .lineSpacing(2)
         }
         .padding(.horizontal, 20)
     }
@@ -179,13 +179,22 @@ struct SearchView: View {
         } else if let results {
             switch tab {
             case .song:
-                if results.songs.isEmpty {
+                if results.aggregatedSongs.isEmpty {
                     emptyResult
                 } else {
                     VStack(spacing: 8) {
-                        ForEach(results.songs.indices, id: \.self) { index in
-                            SongRow(song: results.songs[index]) {
-                                model.play(results.songs, startAt: index)
+                        ForEach(Array(results.aggregatedSongs.enumerated()), id: \.element.id) { offset, item in
+                            SongRow(
+                                song: item.song,
+                                index: offset + 1,
+                                badges: item.sourceNames,
+                                availability: item.bestStatus
+                            ) {
+                                if let variant = item.bestVariant {
+                                    model.playSingle(variant.song)
+                                } else {
+                                    model.showToast("这首在所有音源都没有可播放版本")
+                                }
                             }
                         }
                     }
@@ -208,13 +217,12 @@ struct SearchView: View {
                 } else {
                     VStack(spacing: 8) {
                         ForEach(results.albums) { item in
-                            PlaylistRow(item: item) {
-                                model.push(.album(AlbumSummary(
-                                    id: item.id, name: item.name, source: item.source,
-                                    cover: item.cover, artist: item.creator,
-                                    releaseDate: "", intro: item.intro,
-                                    trackCount: item.trackCount
-                                )))
+                            PlaylistRow(item: PlaylistItem(
+                                id: item.id, source: item.source, name: item.name,
+                                cover: item.cover, trackCount: item.trackCount,
+                                creator: item.artist, intro: item.intro
+                            )) {
+                                model.push(.album(item))
                             }
                         }
                     }
@@ -226,19 +234,53 @@ struct SearchView: View {
                 } else {
                     VStack(spacing: 8) {
                         ForEach(results.artists) { item in
-                            PlaylistRow(item: item) {
-                                model.push(.artist(item))
-                            }
+                            PlaylistRow(item: item) { model.push(.artist(item)) }
                         }
                     }
                     .padding(.horizontal, 20)
                 }
             }
+
+            sourceSummary(results)
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
         }
     }
 
     private var emptyResult: some View {
-        EmptyStateView(icon: "magnifyingglass", title: "没有找到「\(keyword)」", message: "换个关键词，或切换上面的类型再试")
+        EmptyStateView(icon: "magnifyingglass", title: "没有找到「\(keyword)」",
+                       message: "换个关键词，或到设置里启用更多音源")
+    }
+
+    private func sourceSummary(_ results: SearchResults) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(results.searchedSources.isEmpty
+                     ? "没有启用任何可搜索的音源"
+                     : "已搜索 \(results.searchedSources.count) 个音源：\(results.searchedSources.joined(separator: "、"))")
+                    .font(.system(size: 11))
+                    .lineLimit(3)
+            }
+            .foregroundStyle(theme.palette.onSurfaceVariant)
+
+            if !results.errors.isEmpty {
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(results.errors, id: \.self) { error in
+                            Text(error).font(.system(size: 11))
+                                .foregroundStyle(theme.palette.onSurfaceVariant)
+                        }
+                    }
+                    .padding(.top, 4)
+                } label: {
+                    Text("\(results.failedSources.count) 个音源未返回结果，展开查看")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(theme.palette.primary)
+                }
+            }
+        }
     }
 
     // MARK: - 提交
@@ -248,19 +290,90 @@ struct SearchView: View {
         guard !trimmed.isEmpty else { return }
         focused = false
         model.rememberSearch(trimmed)
+
+        if let link = LinkParser.parse(trimmed) {
+            open(link)
+            return
+        }
+
         hasSearched = true
         searching = true
-        let type = tab.type
         Task { @MainActor in
             defer { searching = false }
-            if type == .song {
-                let aggregated = await AggregateSearchEngine().search(keyword: trimmed, limit: 30)
-                var value = SearchResults()
-                value.songs = aggregated.songs.map(\.song)
-                results = value
-            } else {
-                results = try? await NetEaseAPI.shared.search(keyword: trimmed, type: type)
-            }
+            let engine = AggregateSearchEngine(cookieProvider: { source in
+                model.cookie(for: source)
+            })
+            let aggregated = await engine.search(keyword: trimmed, limit: 30)
+            var value = SearchResults()
+            value.aggregatedSongs = aggregated.songs
+            value.songs = aggregated.songs.map(\.song)
+            value.playlists = aggregated.playlists
+            value.albums = aggregated.albums
+            value.artists = aggregated.artists
+            value.errors = aggregated.errors
+            value.searchedSources = aggregated.searchedSources
+            value.failedSources = aggregated.failedSources
+            results = value
         }
+    }
+
+    @MainActor
+    private func open(_ link: MusicLink) {
+        hasSearched = false
+        results = nil
+        switch link.kind {
+        case .song:
+            guard let provider = SourceRegistry.shared.provider(link.source),
+                  SourceRegistry.shared.isEnabled(link.source) else {
+                model.showToast("\(SourceCatalog.name(link.source)) 已关闭或不支持")
+                return
+            }
+            Task {
+                do {
+                    let song = try await provider.parseSong(cookie: model.cookie(for: link.source),
+                                                            link: link.url)
+                    model.playSingle(song)
+                } catch {
+                    model.showToast("链接解析失败：\(error.localizedDescription)")
+                }
+            }
+        case .playlist:
+            model.push(.playlist(PlaylistItem(
+                id: link.id, source: link.source,
+                name: "\(SourceCatalog.name(link.source)) 歌单", cover: "",
+                trackCount: 0, link: link.url
+            )))
+        case .album:
+            model.push(.album(AlbumSummary(
+                id: link.id, name: "\(SourceCatalog.name(link.source)) 专辑",
+                source: link.source, cover: "", artist: "", releaseDate: "",
+                intro: "", trackCount: 0
+            )))
+        case .artist:
+            model.push(.artist(PlaylistItem(
+                id: link.id, source: link.source,
+                name: "\(SourceCatalog.name(link.source)) 歌手", cover: "",
+                trackCount: 0, link: link.url
+            )))
+        }
+    }
+}
+
+private extension AggregatedSong {
+    var bestStatus: AvailabilityStatus {
+        if variants.contains(where: { $0.status == .full }) { return .full }
+        if variants.contains(where: { $0.status == .preview }) { return .preview }
+        if variants.contains(where: { $0.status == .vip }) { return .vip }
+        return .unavailable
+    }
+
+    var bestVariant: SourceVariant? {
+        variants.first(where: { $0.status == .full })
+            ?? variants.first(where: { $0.status == .preview })
+            ?? variants.first(where: { $0.status == .vip })
+    }
+
+    var sourceNames: [String] {
+        variants.map { SourceCatalog.name($0.source) }
     }
 }

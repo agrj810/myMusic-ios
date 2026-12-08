@@ -206,9 +206,13 @@ struct SongSection: Identifiable, Hashable {
 
 struct SearchResults {
     var songs: [Song] = []
+    var aggregatedSongs: [AggregatedSong] = []
     var playlists: [PlaylistItem] = []
     var albums: [PlaylistItem] = []
     var artists: [PlaylistItem] = []
+    var errors: [String] = []
+    var searchedSources: [String] = []
+    var failedSources: [String] = []
 }
 
 // MARK: - 音源
@@ -241,7 +245,7 @@ enum SourceCatalog {
         SourceDescriptor(id: "soda", name: "汽水音乐", available: true),
         SourceDescriptor(id: "yunting", name: "云听", available: true),
         SourceDescriptor(id: "subsonic", name: "Subsonic", available: true, kind: "subsonic"),
-        SourceDescriptor(id: "lx", name: "洛雪音源", available: false, kind: "lx"),
+        SourceDescriptor(id: "lx", name: "洛雪音源", available: true, kind: "lx"),
     ]
 
     private static let aliases: [String: String] = [
@@ -276,6 +280,7 @@ enum Route: Hashable {
     case artist(PlaylistItem)
     case settingsRoot
     case settingsSection(SettingsSection)
+    case lxSources
 }
 
 enum SettingsSection: String, Hashable, CaseIterable {

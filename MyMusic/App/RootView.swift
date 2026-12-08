@@ -147,6 +147,8 @@ struct RootView: View {
             SettingsView()
         case .settingsSection(let section):
             SettingsDetailView(section: section)
+        case .lxSources:
+            LxSourceView()
         }
     }
 }
