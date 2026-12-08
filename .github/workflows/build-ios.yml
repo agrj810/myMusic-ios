@@ -1,4 +1,4 @@
-# trigger: macos-15-intel
+# trigger: build log summary
 name: Build iOS IPA
 
 on:
@@ -69,6 +69,14 @@ jobs:
           cp -R "$APP_PATH" build/ipa/Payload/
           (cd build/ipa && zip -qry ../myMusic.ipa Payload)
           ls -lh build/myMusic.ipa | tee -a ci/build.log
+
+      - name: Publish build log tail
+        if: always()
+        run: |
+          echo "### Build log (tail)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 160 ci/build.log | perl -pe 's/\e\[[0-9;]*m//g' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Record status
         if: always()
