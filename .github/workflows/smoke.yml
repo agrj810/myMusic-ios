@@ -1,0 +1,10 @@
+name: Smoke
+on:
+  push:
+    paths:
+      - .github/workflows/smoke.yml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hello
