@@ -1,4 +1,4 @@
-# trigger: rerun no-write
+# trigger: macos-13
 name: Build iOS IPA
 
 on:
@@ -13,7 +13,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-13
     timeout-minutes: 45
     steps:
       - name: Checkout
