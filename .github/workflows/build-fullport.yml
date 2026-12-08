@@ -27,17 +27,9 @@ jobs:
           test -f MyMusic/Core/Sources/LXProvider.swift
           test -f MyMusic/Core/Sources/LxScriptStore.swift
           test -f MyMusic/Core/Aggregation/LinkParser.swift
-
-      - name: Commit synced source
-        continue-on-error: true
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add MyMusic MyMusic.xcodeproj project.yml README.md docs PORTING.md LICENSE
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: sync full-port source [skip ci]"
-            git push origin "HEAD:${{ github.ref_name }}"
-          fi
+          test -f MyMusic/Core/Lyrics/LyricsFullView.swift
+          test -f MyMusic/Core/Transfer/PlaylistTransfer.swift
+          test -f MyMusic/Core/Player/PlayReportCenter.swift
 
       - name: Patch project file
         run: |
@@ -81,7 +73,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: myMusic-fullport-1.4.1
+          name: myMusic-fullport-1.5.0
           path: |
             build/myMusic-fullport.ipa
             ci/build.log
@@ -93,8 +85,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release delete ios-v1.4.0 --yes 2>/dev/null || true
-          gh release create ios-v1.4.0 build/myMusic-fullport.ipa \
-            --title "iOS 1.4.0 全量移植（18 音源 + 洛雪解析源）" \
-            --notes "未签名 IPA。18 个音源入口：网易云、MHub 多平台、QQ、Apple Music、Bilibili、YouTube Music、酷我、酷狗、咪咕、Subsonic、5sing、云听、Jamendo、千千、JOOX、Spotify、汽水、洛雪解析源。新增音源启停/排序、四类聚合搜索与状态、链接解析、队列持久化、512 MB 播放缓存；洛雪与 Coda 相同走解析端点，不内置 QuickJS。" \
+          gh release create ios-v1.5.0 build/myMusic-fullport.ipa \
+            --title "iOS 1.5.0 全量移植（18 音源 + 歌词/均衡器/K 歌/同步）" \
+            --notes "未签名 IPA。18 个音源入口：网易云、MHub 多平台、QQ、Apple Music、Bilibili、YouTube Music、酷我、酷狗、咪咕、Subsonic、5sing、云听、Jamendo、千千、JOOX、Spotify、汽水、洛雪解析源。新增逐字歌词与 11 套动画、歌词分享、五段均衡器、K 歌录音与 take、咪咕/汽水听歌模式、WebDAV/Gist/Gitee 同步与墓碑、歌单 JSON/M3U 迁移、WebDAV 云端副本、酷我/QQ 播放上报、应用更新检查；洛雪与 Coda 相同走解析端点，不内置 QuickJS。" \
             --target "${{ github.ref_name }}"
