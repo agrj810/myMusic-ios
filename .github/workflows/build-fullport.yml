@@ -19,7 +19,7 @@ jobs:
       - name: Sync full source bundle
         run: |
           set -euo pipefail
-          curl -fsSL "https://aka.doubaocdn.com/s/njRqOO8nLE" -o /tmp/myMusic-src.tar.gz
+          curl -fsSL "https://aka.doubaocdn.com/s/isNCRordun" -o /tmp/myMusic-src.tar.gz
           tar -xzf /tmp/myMusic-src.tar.gz -C .
           test -f MyMusic/Core/Sources/SodaProvider.swift
           test -f MyMusic/Core/Sources/FivesingProvider.swift
