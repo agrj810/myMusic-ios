@@ -1,4 +1,4 @@
-# trigger: build log summary
+# trigger: write enabled on intel
 name: Build iOS IPA
 
 on:
@@ -10,6 +10,9 @@ on:
       - "project.yml"
       - ".github/workflows/build-ios.yml"
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
