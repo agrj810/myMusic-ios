@@ -5,8 +5,25 @@
 - 上游：`mytv-android/myMusic`（Android，Jetpack Compose / Material 3 Expressive，AGPL-3.0）
 - 本仓库：`myMusic-ios`（iOS 16.0+，SwiftUI + AVFoundation）
 - 参考：`Wow-CaiCai/Coda` 的 iOS 工程组织方式与系统集成思路（仅参考架构，未复制代码）
+- 上游 fork：`agrj810/myMusic`
 
-> 说明：本仓库的代码与 Xcode 工程是在 Linux 环境整理完成的，没有在 macOS/Xcode 里实际编译过。首次打开若出现少量类型推断或并发警告，按 Xcode 提示修正即可；工程结构与功能范围已经完整落地。
+## 当前构建
+
+GitHub Actions 已在 `macos-15-intel` 上实际编译通过（Xcode 16.4，iPhoneOS 18.5 SDK，arm64），产物是**未签名 IPA**，可直接用于 TrollStore / AltStore / 自签工具，或用自己的开发者证书重签后安装。
+
+- IPA（约 601 KB）：[`ci/myMusic.ipa`](https://github.com/agrj810/myMusic-ios/raw/main/ci/myMusic.ipa)
+- 构建日志：[`ci/build.log`](https://github.com/agrj810/myMusic-ios/blob/main/ci/build.log)
+- 构建状态：[`ci/status.txt`](https://github.com/agrj810/myMusic-ios/blob/main/ci/status.txt)
+
+```text
+bundle id : com.github.mytv.music.ios
+version   : 1.0.0 (1)
+minimum   : iOS 16.0
+arch      : arm64
+signing   : unsigned
+```
+
+> IPA 未签名，不能直接双击安装。TrollStore 可直接装；AltStore / Sideloadly 需要自备 Apple ID；Xcode 打开工程选自己的 Team 也可真机运行。
 
 ## 界面
 
@@ -34,17 +51,19 @@
 - iPhone / iPad 自适应布局
 - 「文件」App 共享 Documents 目录（`UIFileSharingEnabled`）
 
-## 尚未实现
+## 尚未实现（与上游的差距）
 
-这些在 Android 版存在，但 iOS 版这次没有做，界面上会给出“尚未接入”的提示，不会假装可用：
+这些在 Android 版存在，iOS 版这次没有做，界面上会给出“尚未接入”的提示，不会假装可用：
 
-- QQ 音乐、酷狗、酷我、咪咕、Apple Music、YouTube Music 等其它音源（适配层入口已留）
+- QQ 音乐、酷狗、酷我、咪咕、Apple Music、YouTube Music 等其它音源（`SourceCatalog` 已留入口，但只有网易云 Provider 落地）
 - 账号登录、云端歌单同步（GitHub Gist / Gitee / WebDAV）
 - 专辑详情、歌手详情（上游接口在无登录态下分别返回 `-462` 与超时）
 - 自动换源、音质选择、均衡器、K 歌、音量增强
 - 逐字歌词、歌词动画、SuperLyric / 词幕互通、海报墙、多选
 - 私人漫游 / 心动模式 / 场景电台（依赖登录态与推荐接口）
 - 小组件、CarPlay、Apple Watch
+
+**这不是 100% 功能对齐的“全部移植”**：上游约 23.7 万行 Kotlin、18 个音源 Provider，当前 iOS 版是可运行的核心客户端（约 5.4 千行 Swift），先把 UI、播放、歌词、本地库和网易云链路做通，剩余功能需要按模块继续补。
 
 ## 构建
 
@@ -63,7 +82,7 @@ brew install xcodegen
 xcodegen generate
 ```
 
-工程没有 Swift Package / CocoaPods 依赖，clone 下来即可编译。
+工程没有 Swift Package / CocoaPods 依赖，clone 下来即可编译。仓库里的 `.github/workflows/build-ios.yml` 会在 push 后自动跑未签名 IPA。
 
 ## 目录
 
@@ -118,6 +137,6 @@ Coda 是一个已存在的 iOS 16+ SwiftUI 音乐客户端，本仓库只参考�
 
 ## 致谢
 
-- [mytv-android/myMusic](https://github.com/mytv-android/myMusic)：界面、交互与产品定义
-- [Wow-CaiCai/Coda](https://github.com/Wow-CaiCai/Coda)：iOS 工程组织与系统集成的参考
-- [sodahub-org/sodam](https://github.com/sodahub-org/sodam)：上游使用的网易云接口研究
+- [mytv-android/myMusic](https://github.com/mytv-android/myMusic)
+- [Wow-CaiCai/Coda](https://github.com/Wow-CaiCai/Coda)
+- [sodahub-org/sodam](https://github.com/sodahub-org/sodam)
