@@ -44,7 +44,7 @@ final class NeteaseProvider: MusicSourceProvider {
         let result = try await api.search(keyword: keyword, type: .album, offset: offset, limit: limit)
         return result.albums.map {
             AlbumSummary(id: $0.id, name: $0.name, source: "netease", cover: $0.cover,
-                         artist: $0.creator, trackCount: $0.trackCount)
+                         artist: $0.artist, trackCount: $0.trackCount)
         }
     }
 
