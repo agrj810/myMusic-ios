@@ -16,7 +16,7 @@
 
 | 模块 | 上游规模 | iOS 当前 | 状态 |
 |---|---:|---|---|
-| 原生音源 Provider | 16 个类，约 3.8 万行 | 10 个可用源（网易云 / MHub 及 4 个平台包装 / 酷我 / 酷狗 / 咪咕 / Subsonic） | 部分 |
+| 原生音源 Provider | 16 个类，约 3.8 万行 | 17 个可用源（网易云 / MHub 及 4 个平台包装 / 酷我 / 酷狗 / 咪咕 / Subsonic / 5sing / 云听 / Jamendo / 千千 / JOOX / Spotify / 汽水） | 部分 |
 | 洛雪自定义音源 | QuickJS 运行时 + 脚本管理 | 无 | 未开始 |
 | Subsonic / WebDAV | 独立数据源 | Subsonic 已完成；WebDAV 音乐库同步已完成 | 部分 |
 | 聚合搜索/换源/音质 | `aggregate/*` | 聚合搜索、自动换源、音质选择 | 已落地 |
@@ -111,9 +111,9 @@
 ## 当前状态（1.2.0，2026-12-08）
 
 - 已有 UI：四入口、榜单/歌单/搜索/我的、播放页、全屏歌词、队列、详情、评论、海报墙、多选、设置、音乐源登录、WebDAV 同步。
-- 已有音源 10 个：`netease`、`mhub`、`qq`/`apple`/`bilibili`/`youtubemusic`（MHub 平台包装）、`kuwo`、`kugou`、`migu`、`subsonic`。
+- 已有音源 17 个：`netease`、`mhub`、`qq`/`apple`/`bilibili`/`youtubemusic`（MHub 平台包装）、`kuwo`、`kugou`、`migu`、`subsonic`、`fivesing`、`yunting`、`jamendo`、`qianqian`、`joox`、`spotify`、`soda`。
 - 已落地能力：聚合搜索、自动换源、音质选择、网易云扫码登录/账号/评论、专辑/歌手详情、歌单多选、批量下载/加入歌单、睡眠定时、WebDAV 音乐库同步、歌词动效。
-- 仍是占位 8 个：`joox`、`qianqian`、`fivesing`、`jamendo`、`spotify`、`soda`、`yunting`、`lx`。
+- 仍是占位 1 个：`lx`。
 - 已知限制：QQ/Apple/Bilibili/YouTube Music 为 MHub 包装；酷狗取流受版权限制；网易云专辑曲目 `-462`；账号收藏写入/云盘未接入。
 - 尚未开始：K 歌、均衡器、逐字歌词/罗马音/多套动画、歌词分享卡片、小组件、Watch、TV/折叠屏。
 - 结论：**未达到全量移植；本表用于逐项推进，不能作为完成声明。**

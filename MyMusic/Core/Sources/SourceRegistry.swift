@@ -23,6 +23,13 @@ final class SourceRegistry {
         for provider in MHubPlatforms.providers(hub: hub) { register(provider) }
         register(KuwoProvider())
         register(KugouProvider())
+        register(FivesingProvider())
+        register(YuntingProvider())
+        register(JamendoProvider())
+        register(QianqianProvider())
+        register(JooxProvider())
+        register(SpotifyProvider())
+        register(SodaProvider())
         register(MiguProvider())
         register(SubsonicProvider())
 
