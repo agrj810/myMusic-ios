@@ -1,0 +1,82 @@
+name: Selfhost Full Port Build 1.2
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download local full-port source
+        run: |
+          set -euo pipefail
+          curl -L --retry 3 --fail -o /tmp/src.tar.gz "https://aka.doubaocdn.com/s/KN6oP9TufS"
+          rm -rf /tmp/src && mkdir -p /tmp/src
+          tar -xzf /tmp/src.tar.gz -C /tmp/src
+          rsync -a /tmp/src/myMusic-ios/ ./
+          test -f MyMusic/Core/Library/LibrarySync.swift
+
+      - name: Patch project file
+        run: |
+          sed -i '' 's|CLANG_CXX_LANGUAGE_STANDARD = gnu++20;|CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";|' MyMusic.xcodeproj/project.pbxproj
+
+      - name: Build unsigned archive
+        id: build
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          mkdir -p ci
+          : > ci/build.log
+          xcodebuild archive \
+            -project MyMusic.xcodeproj \
+            -scheme myMusic \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/myMusic.xcarchive \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            2>&1 | tee ci/build.log
+
+      - name: Package unsigned IPA
+        if: steps.build.outcome == 'success'
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find build/myMusic.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -n 1)"
+          rm -rf build/ipa && mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          (cd build/ipa && zip -qry ../myMusic-fullport.ipa Payload)
+          ls -lh build/myMusic-fullport.ipa
+
+      - name: Build summary
+        if: always()
+        run: |
+          echo "### Full-port build (${{ steps.build.outcome }})" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 220 ci/build.log | perl -pe 's/\e\[[0-9;]*m//g' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: myMusic-fullport-ipa
+          path: build/myMusic-fullport.ipa
+          retention-days: 14
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: myMusic-fullport-buildlog
+          path: ci/build.log
+          retention-days: 7
