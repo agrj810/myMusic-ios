@@ -1,0 +1,30 @@
+name: Publish IPA Release
+
+on:
+  push:
+    paths:
+      - ".github/workflows/release-ipa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish unsigned IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="ios-v1.0.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ci/myMusic.ipa --clobber
+          else
+            gh release create "$TAG" ci/myMusic.ipa \
+              --title "myMusic iOS 1.0.0 · 未签名 IPA" \
+              --notes "iOS 16.0+，arm64，未签名。TrollStore 可直接安装；AltStore/Sideloadly 需自备 Apple ID；Xcode 打开工程选自己的 Team 也可真机运行。当前是可运行的网易云核心版，不是 100% 功能对齐的完整移植。"
+          fi
+          gh release view "$TAG" --json url -q .url
