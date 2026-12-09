@@ -31,7 +31,7 @@ signing   : unsigned
 ### 音源与聚合
 
 - 18 个上游音源入口已注册到“音乐源”设置页，可单独启停。
-- 已落地的 10 个：网易云、MHub（music.op.wiki）、QQ / Apple Music / Bilibili / YouTube Music（通过 MHub 平台包装）、酷我、酷狗、咪咕、Subsonic。
+- 已落地的 17 个：网易云、MHub（music.op.wiki）、QQ / Apple Music / Bilibili / YouTube Music（通过 MHub 平台包装）、酷我、酷狗、咪咕、Subsonic、5sing、云听、Jamendo、千千、JOOX、Spotify（需 access token，仅试听）、汽水音乐（匿名搜索/试听）。
 - 网易云：搜索分页、歌单/专辑/歌手搜索、榜单、歌单详情、推荐歌单、分类、链接解析、取流、音质、LRC 歌词、扫码登录、账号资料、歌曲评论。
 - 酷我：搜索、320k 取流、歌词、歌单/专辑/歌手搜索、专辑曲目与详情、链接解析。
 - 咪咕：搜索、HQ 320k 取流、歌词、专辑/歌手搜索、专辑曲目与详情。
@@ -67,8 +67,9 @@ signing   : unsigned
 
 这不是 100% 功能对齐的完成版。上游 479 个 Kotlin 文件、约 23.7 万行，当前 iOS 版已覆盖主界面、播放/歌词/资料库、10 个可用音源、自动换源、登录、评论、多选、海报墙、睡眠定时和 WebDAV 同步；仍未完成：
 
-- 8 个音源仍是占位：JOOX、千千、5sing、Jamendo、Spotify、汽水音乐、云听、洛雪自定义源。
+- 1 个音源仍是占位：洛雪自定义源（需要 JavaScriptCore + LX 脚本运行时）。
 - QQ / Apple Music / Bilibili / YouTube Music 目前是 MHub 包装，不是各自原生协议。
+- 5sing、云听、Jamendo、千千、JOOX 已接入真实搜索/详情/取流；JOOX 播放地址来自登录态 openjoox2，部分版权曲会返回空。
 - 酷狗取流受版权限制，依赖换源；网易云专辑曲目接口仍返回 `-462`。
 - 账号侧只完成网易云扫码登录与 Subsonic 配置；QQ/酷狗/汽水扫码、平台收藏写入、云盘上传未接入。
 - 未完成：K 歌、均衡器、逐字歌词/罗马音/多套歌词动画模板、歌词分享卡片、词幕/SuperLyric、桌面小组件、Apple Watch、TV/折叠屏布局。
