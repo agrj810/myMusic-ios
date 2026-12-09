@@ -16,6 +16,15 @@ jobs:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
 
+      - name: Download source bundle
+        run: |
+          set -euo pipefail
+          URL="$(cat ci/source-url.txt)"
+          test -n "$URL"
+          curl -L --fail --retry 5 --retry-all-errors --retry-delay 3 "$URL" -o /tmp/myMusic-src.tar.gz
+          tar -xzf /tmp/myMusic-src.tar.gz -C .
+          test -f MyMusic.xcodeproj/project.pbxproj
+
       - name: Patch project file
         run: |
           sed -i '' 's|CLANG_CXX_LANGUAGE_STANDARD = gnu++20;|CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";|' MyMusic.xcodeproj/project.pbxproj
@@ -70,6 +79,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh release delete ios-v1.6.0 --yes --cleanup-tag || true
           gh release create ios-v1.6.0 build/myMusic-fullport.ipa \
             --title "iOS 1.6.0 全量移植（下载队列 + 本地匹配 + 歌单保存）" \
             --notes "未签名 IPA。18 个音源入口：网易云、MHub 多平台、QQ、Apple Music、Bilibili、YouTube Music、酷我、酷狗、咪咕、Subsonic、5sing、云听、Jamendo、千千、JOOX、Spotify、汽水、洛雪解析源。新增逐字歌词与 11 套动画、歌词分享、五段均衡器、K 歌录音与 take、咪咕/汽水听歌模式、WebDAV/Gist/Gitee 同步与墓碑、歌单 JSON/M3U 迁移、WebDAV 云端副本、1.6 下载队列（进度/取消/重试/仅 Wi-Fi）、本地音乐文件导入与平台匹配、平台歌单保存到自建歌单、队列移除/上下移动、酷我/QQ 播放上报、应用更新检查；洛雪与 Coda 相同走解析端点，不内置 QuickJS。" \
