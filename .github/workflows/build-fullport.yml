@@ -67,7 +67,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: myMusic-fullport-1.6.0
+          name: myMusic-fullport-1.7.0
           path: |
             build/myMusic-fullport.ipa
             ci/build.log
@@ -79,8 +79,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release delete ios-v1.6.0 --yes --cleanup-tag || true
-          gh release create ios-v1.6.0 build/myMusic-fullport.ipa \
-            --title "iOS 1.6.0 全量移植（下载队列 + 本地匹配 + 歌单保存）" \
-            --notes "未签名 IPA。18 个音源入口：网易云、MHub 多平台、QQ、Apple Music、Bilibili、YouTube Music、酷我、酷狗、咪咕、Subsonic、5sing、云听、Jamendo、千千、JOOX、Spotify、汽水、洛雪解析源。新增逐字歌词与 11 套动画、歌词分享、五段均衡器、K 歌录音与 take、咪咕/汽水听歌模式、WebDAV/Gist/Gitee 同步与墓碑、歌单 JSON/M3U 迁移、WebDAV 云端副本、1.6 下载队列（进度/取消/重试/仅 Wi-Fi）、本地音乐文件导入与平台匹配、平台歌单保存到自建歌单、队列移除/上下移动、酷我/QQ 播放上报、应用更新检查；洛雪与 Coda 相同走解析端点，不内置 QuickJS。" \
+          gh release delete ios-v1.7.0 --yes --cleanup-tag || true
+          gh release create ios-v1.7.0 build/myMusic-fullport.ipa \
+            --title "iOS 1.7.0 全量移植（Coda 原生音源 + 后台下载 + K 歌 DSP）" \
+            --notes "未签名 IPA，iOS 16+。新增 QQ/酷狗/波点/汽水/Bilibili/YouTube Music 原生协议、CodaCore 内置、后台下载与断点续传、智能过渡、本地音频指纹查重、K 歌音准评分与离线混响、歌词舞台频谱/双行/字体/阴影、播放器手势、WidgetKit 与 Live Activity、账号管理。仍为增量移植，未实现项见仓库说明。" \
             --target "${{ github.ref_name }}"
