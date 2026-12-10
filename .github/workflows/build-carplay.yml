@@ -29,9 +29,6 @@ jobs:
         run: |
           sed -i '' 's|CLANG_CXX_LANGUAGE_STANDARD = gnu++20;|CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";|' MyMusic.xcodeproj/project.pbxproj
 
-      # 对应 Coda 的 Scripts/configure-ios.sh --carplay：
-      # 从 base 的 Info.plist / entitlements 派生出带 CarPlay 场景和
-      # com.apple.developer.carplay-audio 的变体，工程文件保持不动。
       - name: Configure CarPlay
         run: |
           set -euo pipefail
@@ -41,9 +38,6 @@ jobs:
           plutil -lint MyMusic/Resources/Generated/Info-CarPlay.plist
           plutil -lint MyMusic/Resources/Generated/MyMusic-CarPlay.entitlements
 
-      # 主 App target 在 pbxproj 里写死了 INFOPLIST_FILE / CODE_SIGN_ENTITLEMENTS 的路径，
-      # 若用命令行覆盖会连带作用于包里其它 target（CodaCore 等会按自己的目录去解析而找不到文件）。
-      # 所以只在工作区里把 base 文件替换成 CarPlay 变体，工程设置保持零改动。
       - name: Install CarPlay plist and entitlements
         run: |
           set -euo pipefail
@@ -51,6 +45,18 @@ jobs:
           cp MyMusic/Resources/Generated/MyMusic-CarPlay.entitlements MyMusic/Resources/MyMusic.entitlements
           grep -q 'UISupportsCarPlay' MyMusic/Resources/Info.plist
           grep -q 'com.apple.developer.carplay-audio' MyMusic/Resources/MyMusic.entitlements
+
+      - name: Read version
+        id: version
+        run: |
+          set -euo pipefail
+          PLIST="MyMusic/Resources/Info.plist"
+          V="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+          B="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "build=$B" >> "$GITHUB_OUTPUT"
+          echo "tag=ios-v$V-carplay" >> "$GITHUB_OUTPUT"
+          echo "CarPlay package $V ($B)"
 
       - name: Build unsigned archive
         id: build
@@ -69,9 +75,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             2>&1 | tee ci/build.log
 
-      # 未签名归档之后再做 ad-hoc 签名：codesign -s - 会把 entitlements
-      # 写进签名结构，这样 CarPlay 能力跟着包走，而不是只在工程里声明。
-      # 顺序必须先内后外：dylib / appex -> 外层 .app。
       - name: Ad-hoc sign with CarPlay entitlements
         if: steps.build.outcome == 'success'
         run: |
@@ -86,7 +89,6 @@ jobs:
           WIDGET_ENT="MyMusicWidget/MyMusicWidget.entitlements"
           SIGN=(codesign --force --sign - --timestamp=none --generate-entitlement-der --verbose=2)
 
-          # 嵌套的 dylib / framework 先签，否则外层签名会因为嵌套代码未签而失败。
           if [ -d "$APP/Frameworks" ]; then
             find "$APP/Frameworks" -maxdepth 1 -name '*.dylib' -print0 | while IFS= read -r -d '' item; do
               "${SIGN[@]}" "$item"
@@ -96,7 +98,6 @@ jobs:
             done
           fi
 
-          # Widget 用 widget 自己的 entitlements（app group），不继承 CarPlay 能力。
           for appex in "$APP"/PlugIns/*.appex; do
             [ -e "$appex" ] || continue
             "${SIGN[@]}" --entitlements "$WIDGET_ENT" "$appex"
@@ -143,7 +144,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: myMusic-carplay-1.7.6
+          name: myMusic-carplay-${{ steps.version.outputs.version }}
           path: |
             build/myMusic-carplay.ipa
             build/ipa/embedded-entitlements.plist
@@ -156,8 +157,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release delete ios-v1.7.6-carplay --yes --cleanup-tag || true
-          gh release create ios-v1.7.6-carplay build/myMusic-carplay.ipa \
-            --title "iOS 1.7.6 CarPlay 版（ad-hoc 签名，已内嵌 CarPlay entitlement）" \
-            --notes "CarPlay 专用构建。Info.plist 由 scripts/configure-ios-carplay.sh --carplay 从 base 派生（CPTemplateApplicationSceneSessionRoleApplication + UISupportsCarPlay），entitlements 含 com.apple.developer.carplay-audio 与 app group，归档时未签名，归档后用 codesign -s - 做 ad-hoc 签名并把 entitlements 写进签名结构。build 号为 22，便于和普通 1.7.6 (21) 区分。注意：CarPlay (Audio) 是 Apple 按 App ID 审批的受限能力，自签安装（TrollStore/自签工具）会跳过描述文件校验，但能否被车机真正拉起仍需实车或 CarPlay 模拟器验证。" \
+          TAG="${{ steps.version.outputs.tag }}"
+          VERSION="${{ steps.version.outputs.version }}"
+          BUILD="${{ steps.version.outputs.build }}"
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" build/myMusic-carplay.ipa \
+            --title "iOS ${VERSION} CarPlay 版（ad-hoc 签名，已内嵌 CarPlay entitlement）" \
+            --notes "CarPlay 专用构建，版本 ${VERSION} (build ${BUILD})。Info.plist 由 scripts/configure-ios-carplay.sh --carplay 从 base 派生（CPTemplateApplicationSceneSessionRoleApplication + UISupportsCarPlay），entitlements 含 com.apple.developer.carplay-audio 与 app group，归档时未签名，归档后用 codesign -s - 做 ad-hoc 签名并把 entitlements 写进签名结构。本版包含 JavaScriptCore 版洛雪自定义音源（可直接运行 .js 脚本）。注意：CarPlay (Audio) 是 Apple 按 App ID 审批的受限能力，自签安装会跳过描述文件校验，但能否被车机真正拉起仍需实车验证。" \
             --target "${{ github.ref_name }}"
