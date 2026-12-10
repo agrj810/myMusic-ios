@@ -67,7 +67,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: myMusic-fullport-1.7.3
+          name: myMusic-fullport-1.7.4
           path: |
             build/myMusic-fullport.ipa
             ci/build.log
@@ -79,8 +79,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release delete ios-v1.7.3 --yes --cleanup-tag || true
-          gh release create ios-v1.7.3 build/myMusic-fullport.ipa \
-            --title "iOS 1.7.3 封面/详情修复版" \
-            --notes "未签名 IPA，iOS 16+。1.7.3 修复：海报墙只加载当前页封面，封面请求限制 6 并发、同域名连续失败 30 秒冷却并折叠日志；失败日志补充 URL 路径、URLError 码和 MIME；汽水歌单详情原生为空时回落匿名详情；汽水推荐失败 5 分钟内不再重复请求；榜单详情记录真实错误。包含 1.7.2 的推荐/听歌模式/Subsonic/封面 Referer 修复。仍为增量移植，未实现项见仓库说明。" \
+          gh release delete ios-v1.7.4 --yes --cleanup-tag || true
+          gh release create ios-v1.7.4 build/myMusic-fullport.ipa \
+            --title "iOS 1.7.4 封面/咪咕榜单修复版" \
+            --notes "未签名 IPA，iOS 16+。1.7.4 修复：咪咕榜单 songData 字段归一化，榜单不再空列表；海报墙只加载当前页封面，封面请求限制 6 并发、同域名连续失败 30 秒冷却并折叠日志；失败日志补充 URL 路径、URLError 码和 MIME；汽水歌单详情原生为空时回落匿名详情；汽水推荐失败 5 分钟内不再重复请求；榜单详情记录真实错误。包含 1.7.3 的封面限流/汽水详情兜底，以及 1.7.2 的推荐/听歌模式/Subsonic 修复。仍为增量移植，未实现项见仓库说明。" \
             --target "${{ github.ref_name }}"
