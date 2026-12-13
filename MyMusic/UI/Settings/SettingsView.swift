@@ -350,6 +350,16 @@ struct SettingsDetailView: View {
                         }
                         .pickerStyle(.menu)
                     }
+                    ToggleRow(title: "按节拍对齐过渡",
+                              subtitle: "本地歌分析过 BPM 时，淡出会落在整拍上（不是双轨混音）",
+                              isOn: Binding(get: { model.player.automixBeatAlign },
+                                            set: { model.player.automixBeatAlign = $0 }))
+                    if let plan = model.player.lastAutomixPlan {
+                        InfoRow(title: "最近过渡",
+                                value: plan.beatAligned
+                                    ? String(format: "%.1f 秒 · %.0f BPM · %d 拍", plan.fadeSeconds, plan.bpm ?? 0, plan.beats)
+                                    : String(format: "%.1f 秒 · 未取到 BPM", plan.fadeSeconds))
+                    }
                 }
             }
             SettingsCard(title: "播放顺序") {
@@ -359,7 +369,7 @@ struct SettingsDetailView: View {
                     }
                 }
             }
-            Text("自动换源、淡出淡入智能过渡、后台断点续传已接入；K 歌支持伴奏录制、覆盖分、离线音高跟踪与混响处理，伴奏分离与升降调未做；均衡器使用 MTAudioProcessingTap 做五段 EQ，真机兼容性待验证。")
+            Text("自动换源、节拍对齐淡出淡入、曲过半自动预取下一首、后台断点续传已接入；真正的双轨 Automix（两首同时出声交叉混音）iOS 侧仍是单播放器，未伪装成已实现。K 歌支持伴奏录制、覆盖分、离线音高跟踪与混响处理，伴奏分离与升降调未做；均衡器使用 MTAudioProcessingTap 做五段 EQ，真机兼容性待验证。")
                 .font(.system(size: 12))
                 .foregroundStyle(theme.palette.onSurfaceVariant)
                 .lineSpacing(3)

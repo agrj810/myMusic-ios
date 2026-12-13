@@ -123,7 +123,33 @@ final class LXJSSourceStore: ObservableObject {
         runtimes.removeValue(forKey: id)
         loading.removeValue(forKey: id)
         scripts.removeAll { $0.id == id }
+        // 墓碑：让别的设备同步时也能删掉，不然下次合并又把它带回来。
+        var tombstones = Self.tombstones
+        tombstones[id] = ISO8601DateFormatter().string(from: Date())
+        Self.tombstones = tombstones
         save()
+    }
+
+    /// 同步合并用：按 id 写入脚本正文与启用状态、顺序。本机已有的不覆盖正文（用户可能本地改过）。
+    func applySynced(_ items: [LXJSScript]) {
+        var values = scripts
+        var known = Set(values.map(\.id))
+        for item in items {
+            if let index = values.firstIndex(where: { $0.id == item.id }) {
+                values[index].enabled = item.enabled
+                if values[index].version.isEmpty { values[index].version = item.version }
+            } else if !known.contains(item.id) {
+                values.append(item)
+                known.insert(item.id)
+            }
+        }
+        scripts = values
+        save()
+    }
+
+    static var tombstones: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: "myMusic.lx.deleted") as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "myMusic.lx.deleted") }
     }
 
     func move(from offsets: IndexSet, to destination: Int) {

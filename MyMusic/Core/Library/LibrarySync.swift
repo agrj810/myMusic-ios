@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import CryptoKit
 
 enum SyncBackend: String, CaseIterable, Identifiable, Codable {
     case webdav = "WebDAV"
@@ -19,6 +20,43 @@ enum SyncBackend: String, CaseIterable, Identifiable, Codable {
 /// myMusic v3 同步文件的最小兼容实现：歌单 + 喜欢。
 /// 上游的 Gist / Gitee / WebDAV 三种后端都落到同一份 JSON；这里保留同样的字段，
 /// 并按后端分别实现读写，切换设备时不需要改文件格式。
+/// 本地文件的线索。`hash` 是首尾各 64KB + 大小的 SHA-256，和 key 去掉 `local:sha256:` 一致。
+/// 不放路径：路径只在那台设备上有意义。
+struct SyncLocalRef: Codable, Hashable {
+    var hash: String = ""
+    var fileName: String = ""
+    var fileSize: Int64 = 0
+    var device: String = ""
+
+    var isEmpty: Bool { hash.isEmpty && fileName.isEmpty && fileSize <= 0 && device.isEmpty }
+}
+
+/// 云端副本的位置：provider 是 `webdav` / `netease_cloud` / `qq_cloud`。
+/// 只记位置，不记播放地址与账号；另一台设备用自己登录的账号去取。
+struct SyncRemoteRef: Codable, Hashable {
+    var provider: String
+    var id: String
+    var playableId: String = ""
+    var status: String = "ready"
+    var uploadedAt: String = ""
+}
+
+/// 匹配结果：只记平台和 ID，另一台设备按它现取封面和歌词。
+/// 用户点「不匹配」也要同步（`method = none`），否则别的设备快照里的旧匹配会被合并“复活”。
+struct SyncMatchRef: Codable, Hashable {
+    static let rejected = "none"
+    static let manual = "manual"
+    static let tag = "tag"
+
+    var provider: String
+    var id: String
+    var confidence: Float = 0
+    var method: String = ""
+    var matchedAt: String = ""
+
+    var isRejected: Bool { method == Self.rejected }
+}
+
 struct SyncTrackDTO: Codable, Hashable {
     var key: String
     var provider: String
@@ -28,8 +66,14 @@ struct SyncTrackDTO: Codable, Hashable {
     var album: String
     var durationSec: Int
     var cover: String
+    /// Subsonic 的 coverArt / mbid / isrc 等；其它源为空，不写进文件。
+    var extra: [String: String]? = nil
+    var ext: String? = nil
+    var local: SyncLocalRef? = nil
+    var remote: SyncRemoteRef? = nil
+    var match: SyncMatchRef? = nil
 
-    init(_ song: Song) {
+    init(_ song: Song, local: SyncLocalRef? = nil, remote: SyncRemoteRef? = nil, match: SyncMatchRef? = nil) {
         key = song.key
         provider = song.source
         id = song.nativeID
@@ -38,11 +82,114 @@ struct SyncTrackDTO: Codable, Hashable {
         album = song.album
         durationSec = max(0, song.durationMS / 1000)
         cover = song.cover
+        self.extra = song.extra.isEmpty ? nil : song.extra
+        self.ext = song.ext.isEmpty ? nil : song.ext
+        self.local = local
+        self.remote = remote
+        self.match = match
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = (try? c.decode(String.self, forKey: .key)) ?? ""
+        provider = (try? c.decode(String.self, forKey: .provider)) ?? ""
+        id = (try? c.decode(String.self, forKey: .id)) ?? ""
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        artist = (try? c.decode(String.self, forKey: .artist)) ?? ""
+        album = (try? c.decode(String.self, forKey: .album)) ?? ""
+        durationSec = (try? c.decode(Int.self, forKey: .durationSec)) ?? 0
+        cover = (try? c.decode(String.self, forKey: .cover)) ?? ""
+        extra = try? c.decodeIfPresent([String: String].self, forKey: .extra)
+        ext = try? c.decodeIfPresent(String.self, forKey: .ext)
+        local = try? c.decodeIfPresent(SyncLocalRef.self, forKey: .local)
+        remote = try? c.decodeIfPresent(SyncRemoteRef.self, forKey: .remote)
+        match = try? c.decodeIfPresent(SyncMatchRef.self, forKey: .match)
+        if key.isEmpty, !provider.isEmpty, !id.isEmpty { key = provider + ":" + id }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(key, forKey: .key)
+        try c.encode(provider, forKey: .provider)
+        try c.encode(id, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encode(artist, forKey: .artist)
+        try c.encode(album, forKey: .album)
+        try c.encode(durationSec, forKey: .durationSec)
+        try c.encode(cover, forKey: .cover)
+        try c.encodeIfPresent(extra, forKey: .extra)
+        try c.encodeIfPresent(ext, forKey: .ext)
+        try c.encodeIfPresent(local, forKey: .local)
+        try c.encodeIfPresent(remote, forKey: .remote)
+        try c.encodeIfPresent(match, forKey: .match)
     }
 
     var song: Song {
-        Song(id: key, source: provider, nativeID: id, name: title, artist: artist,
-             album: album, cover: cover, durationMS: durationSec * 1000)
+        var item = Song(id: key, source: provider, nativeID: id, name: title, artist: artist,
+                        album: album, cover: cover, durationMS: durationSec * 1000)
+        if let extra { item.extra = extra }
+        if let ext { item.ext = ext }
+        return item
+    }
+
+    /// 合并时是否该被另一份覆盖：用户手选/拒绝的匹配优先，其次是时间更新的。
+    func newerMatch(than other: SyncMatchRef?) -> Bool {
+        guard let match else { return false }
+        guard let other else { return true }
+        if match.isRejected != other.isRejected { return match.isRejected }
+        if (match.method == SyncMatchRef.manual) != (other.method == SyncMatchRef.manual) {
+            return match.method == SyncMatchRef.manual
+        }
+        return Self.date(match.matchedAt) >= Self.date(other.matchedAt)
+    }
+
+    static func date(_ value: String) -> Date {
+        ISO8601DateFormatter().date(from: value) ?? Date(timeIntervalSince1970: 0)
+    }
+}
+
+/// 平台歌单绑定；刷新时间是每台设备自己的节流，不进同步文件。
+struct SyncLinkDTO: Codable, Hashable {
+    var provider: String
+    var id: String
+    var cover: String = ""
+    var bound: Bool { !provider.isEmpty && !id.isEmpty }
+}
+
+/// 平台账号 Cookie 的同步条目；`deletedAt` 非空表示退出登录的墓碑。
+struct SyncCookieDTO: Codable, Hashable {
+    var provider: String
+    var value: String = ""
+    var updatedAt: String
+    var deletedAt: String? = nil
+
+    func changeDate() -> Date {
+        let formatter = ISO8601DateFormatter()
+        return max(formatter.date(from: updatedAt) ?? Date(timeIntervalSince1970: 0),
+                   formatter.date(from: deletedAt ?? "") ?? Date(timeIntervalSince1970: 0))
+    }
+}
+
+/// 洛雪自定义音源。脚本正文一起同步：本机导入的脚本没有地址，丢了只能重新导入。
+struct SyncLxSourceDTO: Codable, Hashable {
+    var id: String
+    var name: String = ""
+    var description: String = ""
+    var version: String = ""
+    var author: String = ""
+    var homepage: String = ""
+    var sourceUrl: String = ""
+    var scriptHash: String = ""
+    var script: String = ""
+    var enabled: Bool = true
+    var position: Int = 0
+    var updatedAt: String
+    var deletedAt: String? = nil
+
+    func changeDate() -> Date {
+        let formatter = ISO8601DateFormatter()
+        return max(formatter.date(from: updatedAt) ?? Date(timeIntervalSince1970: 0),
+                   formatter.date(from: deletedAt ?? "") ?? Date(timeIntervalSince1970: 0))
     }
 }
 
@@ -51,13 +198,57 @@ struct SyncPlaylistDTO: Codable, Hashable {
     var name: String
     var createdAt: String
     var updatedAt: String
+    var deletedAt: String? = nil
     var tracks: [SyncTrackDTO]
+    /// 绑定的平台歌单（v3 起随歌单同步），nil 表示没绑定。
+    var link: SyncLinkDTO? = nil
+
+    init(id: String, name: String, createdAt: String, updatedAt: String,
+         deletedAt: String? = nil, tracks: [SyncTrackDTO], link: SyncLinkDTO? = nil) {
+        self.id = id
+        self.name = name
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+        self.tracks = tracks
+        self.link = link
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? ""
+        name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        createdAt = (try? c.decode(String.self, forKey: .createdAt)) ?? ""
+        updatedAt = (try? c.decode(String.self, forKey: .updatedAt)) ?? ""
+        deletedAt = try? c.decodeIfPresent(String.self, forKey: .deletedAt)
+        tracks = (try? c.decode([SyncTrackDTO].self, forKey: .tracks)) ?? []
+        link = try? c.decodeIfPresent(SyncLinkDTO.self, forKey: .link)
+    }
 }
 
 struct SyncFavoriteDTO: Codable, Hashable {
     var key: String
     var addedAt: String
-    var track: SyncTrackDTO
+    /// 上游 v3 的取消收藏墓碑：`deletedAt` 非空表示这条是“删除记录”，不是收藏。
+    var deletedAt: String? = nil
+    var track: SyncTrackDTO? = nil
+
+    var song: Song? { track?.song }
+
+    init(key: String, addedAt: String, deletedAt: String? = nil, track: SyncTrackDTO? = nil) {
+        self.key = key
+        self.addedAt = addedAt
+        self.deletedAt = deletedAt
+        self.track = track
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = (try? c.decode(String.self, forKey: .key)) ?? ""
+        addedAt = (try? c.decode(String.self, forKey: .addedAt)) ?? ""
+        deletedAt = try? c.decodeIfPresent(String.self, forKey: .deletedAt)
+        track = try? c.decodeIfPresent(SyncTrackDTO.self, forKey: .track)
+    }
 }
 
 struct LibrarySyncSnapshot: Codable {
@@ -70,20 +261,35 @@ struct LibrarySyncSnapshot: Codable {
     /// key -> ISO8601 删除时间。上游 v3 用墓碑避免“旧设备把已删歌单又合回来”。
     var favoriteTombstones: [String: String] = [:]
     var playlistTombstones: [String: String] = [:]
+    /// 平台账号 Cookie（含退出登录墓碑）。写入 Keychain 是本机的事，文件里是明文，方便换机。
+    var cookies: [SyncCookieDTO] = []
+    /// 洛雪自定义音源，连脚本正文一起同步。
+    var lxSources: [SyncLxSourceDTO] = []
+    /// 汽水的整套登录设备身份；老文件没有这一项（nil），本机保持自己那份。
+    var sodaIdentity: SodaIdentity? = nil
+    /// 网易云播放上报的设备号；和 Cookie 是同一套凭据。
+    var neteaseIdentity: NeteaseIdentity? = nil
 
     private enum CodingKeys: String, CodingKey {
         case schema, version, deviceId, updatedAt, playlists, favorites, favoriteTombstones, playlistTombstones
+        case cookies, lxSources, sodaIdentity, neteaseIdentity
     }
 
     init() {}
 
     init(updatedAt: String, playlists: [SyncPlaylistDTO], favorites: [SyncFavoriteDTO],
-         favoriteTombstones: [String: String] = [:], playlistTombstones: [String: String] = [:]) {
+         favoriteTombstones: [String: String] = [:], playlistTombstones: [String: String] = [:],
+         cookies: [SyncCookieDTO] = [], lxSources: [SyncLxSourceDTO] = [],
+         sodaIdentity: SodaIdentity? = nil, neteaseIdentity: NeteaseIdentity? = nil) {
         self.updatedAt = updatedAt
         self.playlists = playlists
         self.favorites = favorites
         self.favoriteTombstones = favoriteTombstones
         self.playlistTombstones = playlistTombstones
+        self.cookies = cookies
+        self.lxSources = lxSources
+        self.sodaIdentity = sodaIdentity
+        self.neteaseIdentity = neteaseIdentity
     }
 
     init(from decoder: Decoder) throws {
@@ -96,6 +302,10 @@ struct LibrarySyncSnapshot: Codable {
         favorites = (try? c.decode([SyncFavoriteDTO].self, forKey: .favorites)) ?? []
         favoriteTombstones = (try? c.decode([String: String].self, forKey: .favoriteTombstones)) ?? [:]
         playlistTombstones = (try? c.decode([String: String].self, forKey: .playlistTombstones)) ?? [:]
+        cookies = (try? c.decode([SyncCookieDTO].self, forKey: .cookies)) ?? []
+        lxSources = (try? c.decode([SyncLxSourceDTO].self, forKey: .lxSources)) ?? []
+        sodaIdentity = try? c.decodeIfPresent(SodaIdentity.self, forKey: .sodaIdentity)
+        neteaseIdentity = try? c.decodeIfPresent(NeteaseIdentity.self, forKey: .neteaseIdentity)
     }
 }
 
@@ -160,6 +370,12 @@ final class LibrarySyncStore: ObservableObject {
         didSet { UserDefaults.standard.set(giteePath, forKey: Keys.giteePath) }
     }
     @Published private(set) var lastSnapshotBytes = 0
+    /// 是否把平台 Cookie、洛雪脚本和设备身份一起写进同步文件（与上游 v3 一致，默认开）。
+    @Published var syncCredentials: Bool {
+        didSet { UserDefaults.standard.set(syncCredentials, forKey: Keys.syncCredentials) }
+    }
+    /// 上次合并时「只存在于其它设备」的本地歌数量。
+    @Published private(set) var skippedLocalCount = 0
 
     private enum Keys {
         static let enabled = "myMusic.sync.enabled"
@@ -173,6 +389,7 @@ final class LibrarySyncStore: ObservableObject {
         static let giteeOwner = "myMusic.sync.gitee.owner"
         static let giteeRepo = "myMusic.sync.gitee.repo"
         static let giteePath = "myMusic.sync.gitee.path"
+        static let syncCredentials = "myMusic.sync.credentials"
     }
 
     private init() {
@@ -188,6 +405,7 @@ final class LibrarySyncStore: ObservableObject {
         giteeOwner = defaults.string(forKey: Keys.giteeOwner) ?? ""
         giteeRepo = defaults.string(forKey: Keys.giteeRepo) ?? ""
         giteePath = defaults.string(forKey: Keys.giteePath) ?? "mymusic-library.json"
+        syncCredentials = defaults.object(forKey: Keys.syncCredentials) as? Bool ?? true
     }
 
     var configured: Bool {
@@ -259,8 +477,12 @@ final class LibrarySyncStore: ObservableObject {
                 } else {
                     let merged = merge(remote, with: makeSnapshot(library))
                     library.replace(with: merged)
+                    skippedLocalCount = library.adoptLocalTracks(merged)
                     try await writeRemote(merged)
-                    status = .success("已合并：\(merged.playlists.count) 个歌单、\(merged.favorites.count) 首喜欢")
+                    var text = "已合并：\(merged.playlists.count) 个歌单、\(merged.favorites.count) 首喜欢"
+                    if skippedLocalCount > 0 { text += "，\(skippedLocalCount) 首本地歌只在其它设备上" }
+                    if !merged.cookies.isEmpty { text += "，\(merged.cookies.count) 个平台登录态" }
+                    status = .success(text)
                 }
             }
         } catch {
@@ -456,6 +678,62 @@ final class LibrarySyncStore: ObservableObject {
         return root["sha"] as? String
     }
 
+    // MARK: - 凭据回写
+
+    /// 把同步文件里的平台 Cookie、洛雪脚本和设备身份落回本机。
+    /// Cookie 进 Keychain、脚本进 Application Support；本机时间更新的那份不会被覆盖。
+    @MainActor
+    func applyCredentials(_ snapshot: LibrarySyncSnapshot) {
+        let defaults = UserDefaults.standard
+        let formatter = ISO8601DateFormatter()
+        for cookie in snapshot.cookies where !cookie.provider.isEmpty {
+            let id = SourceCatalog.canonical(cookie.provider)
+            let updated = formatter.date(from: cookie.updatedAt) ?? Date(timeIntervalSince1970: 0)
+            let deleted = cookie.deletedAt.flatMap { formatter.date(from: $0) }
+            if let deleted, deleted > updated {
+                SecretStore.remove(key: "cookie-\(id)", defaultsKey: "myMusic.cookie.\(id)")
+                defaults.set(cookie.deletedAt, forKey: "myMusic.cookie.deleted.\(id)")
+                defaults.removeObject(forKey: "myMusic.cookie.stamp.\(id)")
+            } else if !cookie.value.isEmpty {
+                let local = (defaults.string(forKey: "myMusic.cookie.stamp.\(id)").flatMap { formatter.date(from: $0) })
+                    ?? defaults.object(forKey: "myMusic.cookie.\(id)").map { _ in Date(timeIntervalSince1970: 0) }
+                if local == nil || local! <= updated {
+                    SecretStore.set(cookie.value, for: "cookie-\(id)")
+                    defaults.set(cookie.updatedAt, forKey: "myMusic.cookie.stamp.\(id)")
+                    defaults.removeObject(forKey: "myMusic.cookie.deleted.\(id)")
+                }
+            }
+        }
+
+        var scripts: [LXJSScript] = []
+        for source in snapshot.lxSources where !source.script.isEmpty && source.deletedAt == nil {
+            var item = LXJSScript(id: source.id, name: source.name, script: source.script,
+                                  sourceURL: source.sourceUrl.isEmpty ? nil : source.sourceUrl,
+                                  enabled: source.enabled)
+            item.summary = source.description
+            item.version = source.version
+            item.author = source.author
+            if let date = formatter.date(from: source.updatedAt) { item.importedAt = date }
+            scripts.append(item)
+        }
+        if !scripts.isEmpty {
+            LXJSSourceStore.shared.applySynced(scripts)
+        }
+        for source in snapshot.lxSources where source.deletedAt != nil {
+            let tomb = LXJSSourceStore.tombstones[source.id]
+            let remoteDeleted = formatter.date(from: source.deletedAt ?? "") ?? Date(timeIntervalSince1970: 0)
+            let localTomb = tomb.flatMap { formatter.date(from: $0) } ?? Date(timeIntervalSince1970: 0)
+            if remoteDeleted >= localTomb {
+                LXJSSourceStore.shared.remove(source.id)
+            }
+        }
+
+        DeviceIdentityStore.shared.apply(soda: snapshot.sodaIdentity, netease: snapshot.neteaseIdentity)
+
+        // Cookie 与身份改动后，聚合搜索/换源要重新读凭据。
+        NotificationCenter.default.post(name: .libraryCredentialsDidChange, object: nil)
+    }
+
     // MARK: - 快照
 
     @MainActor
@@ -466,27 +744,128 @@ final class LibrarySyncStore: ObservableObject {
             guard let value else { return now }
             return ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: value))
         }
+        let deviceName = SyncDeviceName.current
+        let lx = LXJSSourceStore.shared.scripts
         return LibrarySyncSnapshot(
             updatedAt: now,
             playlists: library.playlists.map { playlist in
                 SyncPlaylistDTO(id: playlist.id.uuidString, name: playlist.name,
                                 createdAt: ISO8601DateFormatter().string(from: playlist.createdAt),
                                 updatedAt: stamp(meta.playlistDates[playlist.id.uuidString]),
-                                tracks: playlist.songs.map(SyncTrackDTO.init))
+                                tracks: playlist.songs.map { trackDTO($0, deviceName: deviceName) },
+                                link: playlist.link.map {
+                                    SyncLinkDTO(provider: $0.provider, id: $0.id, cover: $0.cover)
+                                })
+            } + meta.playlistTombstones.map { name, value in
+                SyncPlaylistDTO(id: LegacyTombstoneID.playlist(name), name: name,
+                                createdAt: stamp(value), updatedAt: stamp(value),
+                                deletedAt: stamp(value), tracks: [])
             },
             favorites: library.liked.map {
                 SyncFavoriteDTO(key: $0.key, addedAt: stamp(meta.favoriteDates[$0.key]),
-                                track: SyncTrackDTO($0))
+                                track: trackDTO($0, deviceName: deviceName))
+            } + meta.favoriteTombstones.map { key, value in
+                SyncFavoriteDTO(key: key, addedAt: stamp(value), deletedAt: stamp(value))
             },
             favoriteTombstones: meta.favoriteTombstones.mapValues { stamp($0) },
-            playlistTombstones: meta.playlistTombstones.mapValues { stamp($0) }
+            playlistTombstones: meta.playlistTombstones.mapValues { stamp($0) },
+            cookies: syncCredentials ? cookieDTOs() : [],
+            lxSources: syncCredentials ? lx.enumerated().map { index, item in
+                SyncLxSourceDTO(id: item.id, name: item.name, description: item.summary,
+                                version: item.version, author: item.author,
+                                sourceUrl: item.sourceURL ?? "", script: item.script,
+                                enabled: item.enabled, position: index,
+                                updatedAt: ISO8601DateFormatter().string(from: item.importedAt))
+            } : [],
+            sodaIdentity: syncCredentials ? DeviceIdentityStore.shared.soda : nil,
+            neteaseIdentity: syncCredentials ? DeviceIdentityStore.shared.netease : nil
         )
     }
 
-    private func merge(_ remote: LibrarySyncSnapshot, with local: LibrarySyncSnapshot) -> LibrarySyncSnapshot {
+    /// 一首歌的同步条目：本地歌补文件线索、云端副本与匹配；平台歌原样。
+    @MainActor
+    private func trackDTO(_ song: Song, deviceName: String) -> SyncTrackDTO {
+        var local: SyncLocalRef? = nil
+        var remote: SyncRemoteRef? = nil
+        var match: SyncMatchRef? = nil
+        var key = song.key
+        if let path = song.localPath {
+            if let signature = LocalSignatureCache.shared.signature(for: path) {
+                key = LocalFileSignature.key(hash: signature.hash)
+                local = SyncLocalRef(hash: signature.hash,
+                                     fileName: URL(fileURLWithPath: path).lastPathComponent,
+                                     fileSize: signature.size, device: deviceName)
+            } else {
+                key = "local:" + path
+                local = SyncLocalRef(hash: "", fileName: URL(fileURLWithPath: path).lastPathComponent,
+                                     fileSize: Int64(song.size), device: deviceName)
+            }
+            let cloud = CloudUploadStore.shared
+            if let name = cloud.uploaded[song.id] {
+                remote = SyncRemoteRef(provider: "webdav", id: name,
+                                       status: "ready", uploadedAt: ISO8601DateFormatter().string(from: Date()))
+            } else if let name = cloud.neteaseUploaded[song.id] {
+                remote = SyncRemoteRef(provider: "netease_cloud", id: name,
+                                       status: "ready", uploadedAt: ISO8601DateFormatter().string(from: Date()))
+            }
+            if let matched = LocalMatchStore.shared.matches[song.id] {
+                match = SyncMatchRef(provider: matched.source, id: matched.nativeID, confidence: 1,
+                                     method: SyncMatchRef.manual,
+                                     matchedAt: ISO8601DateFormatter().string(from: Date()))
+            }
+        }
+        var dto = SyncTrackDTO(song, local: local, remote: remote, match: match)
+        dto.key = key
+        return dto
+    }
+
+    /// 本机各平台 Cookie：从 Keychain 读，时间戳与退出登录墓碑从 UserDefaults 读。
+    private func cookieDTOs() -> [SyncCookieDTO] {
+        let defaults = UserDefaults.standard
+        var result: [SyncCookieDTO] = []
+        for descriptor in SourceCatalog.all {
+            let id = descriptor.id
+            guard id != "local" else { continue }
+            let cookie = SecretStore.migrate(key: "cookie-\(id)", from: "myMusic.cookie.\(id)") ?? ""
+            let stamp = defaults.string(forKey: "myMusic.cookie.stamp.\(id)") ?? ""
+            let deleted = defaults.string(forKey: "myMusic.cookie.deleted.\(id)")
+            if cookie.isEmpty, deleted == nil { continue }
+            result.append(SyncCookieDTO(provider: id,
+                                        value: deleted == nil ? cookie : "",
+                                        updatedAt: stamp.isEmpty ? ISO8601DateFormatter().string(from: Date()) : stamp,
+                                        deletedAt: deleted))
+        }
+        return result
+    }
+
+    private func merge(_ incomingRemote: LibrarySyncSnapshot, with incomingLocal: LibrarySyncSnapshot) -> LibrarySyncSnapshot {
         let parse: (String) -> Date = { value in
             ISO8601DateFormatter().date(from: value) ?? Date(timeIntervalSince1970: 0)
         }
+        // 上游 v3 把墓碑写成 favorites/playlists 里 deletedAt 非空的条目；
+        // 先统一转成本机的墓碑字典，后面的合并只处理“活”的条目。
+        var remote = incomingRemote
+        var local = incomingLocal
+        for item in remote.favorites where item.deletedAt != nil {
+            guard let deletedAt = item.deletedAt else { continue }
+            let existing = remote.favoriteTombstones[item.key].flatMap { ISO8601DateFormatter().date(from: $0) }
+                ?? Date(timeIntervalSince1970: 0)
+            let incoming = ISO8601DateFormatter().date(from: deletedAt) ?? Date(timeIntervalSince1970: 0)
+            if incoming >= existing { remote.favoriteTombstones[item.key] = deletedAt }
+        }
+        remote.favorites.removeAll { $0.deletedAt != nil }
+        for item in local.favorites where item.deletedAt != nil {
+            if let deletedAt = item.deletedAt { local.favoriteTombstones[item.key] = deletedAt }
+        }
+        local.favorites.removeAll { $0.deletedAt != nil }
+        for item in remote.playlists where item.deletedAt != nil {
+            if let deletedAt = item.deletedAt { remote.playlistTombstones[item.name] = deletedAt }
+        }
+        remote.playlists.removeAll { $0.deletedAt != nil }
+        for item in local.playlists where item.deletedAt != nil {
+            if let deletedAt = item.deletedAt { local.playlistTombstones[item.name] = deletedAt }
+        }
+        local.playlists.removeAll { $0.deletedAt != nil }
 
         // 墓碑取两边最新；已经重新喜欢/重建的条目如果晚于墓碑，就保留并清掉墓碑。
         var favoriteTombstones = remote.favoriteTombstones
@@ -519,13 +898,24 @@ final class LibrarySyncStore: ObservableObject {
         for playlist in remote.playlists { playlistsByName[playlist.name] = playlist }
         for playlist in local.playlists {
             if var existing = playlistsByName[playlist.name] {
-                var keys = Set(existing.tracks.map(\.key))
-                for track in playlist.tracks where !keys.contains(track.key) {
-                    existing.tracks.append(track)
-                    keys.insert(track.key)
+                var indexByKey: [String: Int] = [:]
+                for (index, track) in existing.tracks.enumerated() where indexByKey[track.key] == nil {
+                    indexByKey[track.key] = index
                 }
+                for track in playlist.tracks {
+                    if let index = indexByKey[track.key] {
+                        existing.tracks[index] = mergeTrack(existing.tracks[index], track)
+                    } else {
+                        indexByKey[track.key] = existing.tracks.count
+                        existing.tracks.append(track)
+                    }
+                }
+                // 绑定信息两边都有时按歌单更新时间取新的；只有一边有就沿用有的那份。
                 let remoteUpdated = parse(existing.updatedAt)
                 let localUpdated = parse(playlist.updatedAt)
+                if let link = playlist.link, existing.link == nil || localUpdated >= remoteUpdated {
+                    existing.link = link
+                }
                 existing.updatedAt = localUpdated >= remoteUpdated ? playlist.updatedAt : existing.updatedAt
                 if parse(playlist.createdAt) < parse(existing.createdAt) { existing.createdAt = playlist.createdAt }
                 playlistsByName[playlist.name] = existing
@@ -543,13 +933,74 @@ final class LibrarySyncStore: ObservableObject {
             }
         }
 
+        // Cookie：同一平台按 updatedAt / deletedAt 取较新的；一边从来没登录就不算冲突。
+        var cookies: [String: SyncCookieDTO] = [:]
+        for cookie in remote.cookies { cookies[cookie.provider] = cookie }
+        for cookie in local.cookies {
+            if let existing = cookies[cookie.provider] {
+                if cookie.changeDate() >= existing.changeDate() { cookies[cookie.provider] = cookie }
+            } else {
+                cookies[cookie.provider] = cookie
+            }
+        }
+
+        // 洛雪脚本：按 id 取较新，带 deletedAt 的墓碑同样生效。
+        var lxSources: [String: SyncLxSourceDTO] = [:]
+        for source in remote.lxSources { lxSources[source.id] = source }
+        for source in local.lxSources {
+            if let existing = lxSources[source.id] {
+                if source.changeDate() >= existing.changeDate() { lxSources[source.id] = source }
+            } else {
+                lxSources[source.id] = source
+            }
+        }
+        let lxAlive = lxSources.values.filter { $0.deletedAt == nil }
+            .sorted { $0.position < $1.position }
+        var lxOrdered = Array(lxAlive.prefix(60))
+        for index in lxOrdered.indices { lxOrdered[index].position = index }
+
+        // 设备身份：都不是本机生成，取较新的那份；没有就不写（让本机保持自己那份）。
+        let soda = newerIdentity(remote.sodaIdentity, local.sodaIdentity, date: { $0.updatedAt })
+        let netease = newerIdentity(remote.neteaseIdentity, local.neteaseIdentity, date: { $0.updatedAt })
+
         return LibrarySyncSnapshot(
             updatedAt: ISO8601DateFormatter().string(from: Date()),
             playlists: playlistsByName.values.sorted { $0.name < $1.name },
             favorites: favorites.values.sorted { $0.addedAt > $1.addedAt },
             favoriteTombstones: favoriteTombstones,
-            playlistTombstones: playlistTombstones
+            playlistTombstones: playlistTombstones,
+            cookies: cookies.values.sorted { $0.provider < $1.provider },
+            lxSources: lxOrdered,
+            sodaIdentity: soda,
+            neteaseIdentity: netease
         )
+    }
+
+    /// 同一首歌在两份快照里：曲目信息取一边有的，线索按优先级合并。
+    private func mergeTrack(_ lhs: SyncTrackDTO, _ rhs: SyncTrackDTO) -> SyncTrackDTO {
+        var result = lhs
+        if result.title.isEmpty { result.title = rhs.title }
+        if result.artist.isEmpty { result.artist = rhs.artist }
+        if result.album.isEmpty { result.album = rhs.album }
+        if result.cover.isEmpty { result.cover = rhs.cover }
+        if result.durationSec == 0 { result.durationSec = rhs.durationSec }
+        if result.extra == nil { result.extra = rhs.extra }
+        if result.ext == nil { result.ext = rhs.ext }
+        if result.provider.isEmpty { result.provider = rhs.provider }
+        if result.id.isEmpty { result.id = rhs.id }
+        if result.local == nil || result.local?.isEmpty == true { result.local = rhs.local ?? result.local }
+        if result.remote == nil { result.remote = rhs.remote }
+        if rhs.newerMatch(than: result.match) { result.match = rhs.match }
+        return result
+    }
+
+    private func newerIdentity<T: Equatable>(_ lhs: T?, _ rhs: T?, date: (T) -> String) -> T? {
+        guard let rhs else { return lhs }
+        guard let lhs else { return rhs }
+        let formatter = ISO8601DateFormatter()
+        let left = formatter.date(from: date(lhs)) ?? Date(timeIntervalSince1970: 0)
+        let right = formatter.date(from: date(rhs)) ?? Date(timeIntervalSince1970: 0)
+        return left >= right ? lhs : rhs
     }
 
 }
@@ -561,13 +1012,34 @@ enum SyncError: LocalizedError {
 
 extension LibraryStore {
     /// 用同步文件覆盖/合并本机。下载记录不动；没有本地文件的平台歌仍可在线播放。
+    /// `local:sha256:` 的歌会先在本机按文件指纹找同一个文件，找到就落回真实路径。
+    @MainActor
     func replace(with snapshot: LibrarySyncSnapshot, overwrite: Bool = false) {
         let parse: (String) -> Date = { ISO8601DateFormatter().date(from: $0) ?? Date(timeIntervalSince1970: 0) }
-        let liked = snapshot.favorites.map { $0.track.song }
+
+        func resolve(_ track: SyncTrackDTO) -> Song {
+            var song = track.song
+            guard track.key.hasPrefix("local:sha256:"), let local = track.local else { return song }
+            guard let path = LocalSignatureCache.shared.path(forHash: local.hash) else { return song }
+            song.localPath = path
+            song.id = "local:" + path
+            song.source = "local"
+            song.nativeID = ""
+            if song.ext.isEmpty { song.ext = URL(fileURLWithPath: path).pathExtension }
+            return song
+        }
+
+        let liked = snapshot.favorites.compactMap { item -> Song? in
+            guard item.deletedAt == nil, let track = item.track else { return nil }
+            return resolve(track)
+        }
         let playlists = snapshot.playlists.map { item in
             CustomPlaylist(id: UUID(uuidString: item.id) ?? UUID(), name: item.name,
-                           songs: item.tracks.map(\.song),
-                           createdAt: parse(item.createdAt))
+                           songs: item.tracks.map(resolve),
+                           createdAt: parse(item.createdAt),
+                           link: item.link.map {
+                               PlaylistLink(provider: $0.provider, id: $0.id, cover: $0.cover)
+                           })
         }
         applySync(
             liked: liked,
@@ -578,5 +1050,33 @@ extension LibraryStore {
             playlistTombstones: snapshot.playlistTombstones.mapValues(parse),
             overwrite: overwrite
         )
+        Task { @MainActor in LibrarySyncStore.shared.applyCredentials(snapshot) }
+    }
+
+    /// 统计合并后「只存在于其它设备」的本地歌，调用方用来提示。
+    @MainActor
+    func adoptLocalTracks(_ snapshot: LibrarySyncSnapshot) -> Int {
+        var missing = 0
+        for playlist in snapshot.playlists {
+            for track in playlist.tracks where track.key.hasPrefix("local:sha256:") {
+                if track.local.flatMap({ LocalSignatureCache.shared.path(forHash: $0.hash) }) == nil {
+                    missing += 1
+                }
+            }
+        }
+        return missing
+    }
+}
+
+/// 歌单名没有 UUID，重建墓碑条目时需要一个稳定 id。用名字的 SHA-256 前 32 位拼成 UUID 形式，
+/// 同一台设备重建同一个歌单名会得到同一个值。
+enum LegacyTombstoneID {
+    static func playlist(_ name: String) -> String {
+        let digest = SHA256.hash(data: Data(name.utf8)).map { String(format: "%02x", $0) }.joined()
+        let chars = Array(digest)
+        func slice(_ start: Int, _ length: Int) -> String {
+            String(chars[start..<min(chars.count, start + length)])
+        }
+        return [slice(0, 8), slice(8, 4), slice(12, 4), slice(16, 4), slice(20, 12)].joined(separator: "-")
     }
 }

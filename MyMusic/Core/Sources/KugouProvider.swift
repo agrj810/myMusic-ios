@@ -31,6 +31,36 @@ final class KugouProvider: MusicSourceProvider {
         return SongSearchPage(songs: songs, page: safePage, hasMore: songs.count >= safeLimit)
     }
 
+    /// 酷狗歌单曲目。链接形如 `kugou.com/yy/special/single/{id}.html`；
+    /// 走 mobilecdn 的 special/song 分页，字段和搜索结果同一套。
+    func playlistSongs(cookie: String, id: String) async throws -> [Song] {
+        let clean = id.replacingOccurrences(of: "kugou:pl:", with: "")
+            .replacingOccurrences(of: "specialid=", with: "")
+        guard !clean.isEmpty else { throw ProviderError.badURL }
+        var songs: [Song] = []
+        var page = 1
+        while page <= 8 {
+            let url = "https://mobilecdn.kugou.com/api/v3/special/song?" + query([
+                ("specialid", clean), ("page", String(page)), ("pagesize", "100"),
+                ("version", "9108"), ("plat", "0"), ("with_res_tag", "0")
+            ])
+            let result = try await http.get(url, headers: headers(), cookie: cookie)
+            guard let root = result.jsonObject,
+                  let data = root["data"] as? [String: Any] else { break }
+            let info = (data["info"] as? [[String: Any]]) ?? []
+            if info.isEmpty { break }
+            for item in info {
+                if let song = parseSong(item) { songs.append(song) }
+            }
+            let total = int(data["total"])
+            if total > 0, songs.count >= total { break }
+            if info.count < 100 { break }
+            page += 1
+        }
+        guard !songs.isEmpty else { throw ProviderError.empty }
+        return songs
+    }
+
     private func parseSong(_ item: [String: Any]) -> Song? {
         let hash = string(item["hash"]).lowercased()
         guard !hash.isEmpty else { return nil }

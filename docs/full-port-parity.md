@@ -1,16 +1,19 @@
-# 全量移植对照表
+## 1.7.16 本轮落地（基线已推进到上游 `e8f4599`）
 
-基线：`mytv-android/myMusic` `a7e880be43f20c92e61d6a4f9c72ce3012ccb7b1`（Android 1.1）。
-目标：iOS 16+，功能与上游一致；UI 保持同一套信息架构与交互，按 iOS 控件规范适配。
-原则：**完成一项才勾一项；不以“核心可用”代替“全量完成”。**
-
-## 完成标准
-
-- 16 个内置原生音源 + Subsonic + 洛雪自定义源全部出现在“音乐源”并可按平台启停、排序、登录、换源。
-- 四个主入口、详情页、播放页、歌词页、队列、海报墙、我的、设置全部可用。
-- 账号、收藏同步、音乐库同步、本地音乐、下载/缓存、均衡器、K 歌、逐字歌词、分享卡片可用。
-- 上游设置项逐项有对应入口，不静默丢掉。
-- 本地先通过完整验收，再推送 GitHub；GitHub Actions 只做最终编译，不作为开发迭代环境。
+| 条目 | 上游实现 | iOS 本轮 |
+|---|---|---|
+| 播放倍速 | `e8f4599` 0.5–2 倍 | `AudioPlayer.setPlaybackRate` + 锁屏速率 + 设置/播放页菜单，保持音高 |
+| 听歌统计 | 播放时长会话统计 | `ListeningStatsStore`：本机累计/今天/近 7 天/最常听/最近播放，暂停不计 |
+| 桌面小组件 | 多款组件 | 6 款 home 组件 + Live Activity + 深链 |
+| 洛雪歌单导入 | `playListPart_v2` 等 7 种 type | `PlaylistTransfer.parseLx`，平台 id 映射、love 并入、temp 跳过 |
+| 同步 v3 字段 | cookies / lxSources / sodaIdentity / neteaseIdentity / playlist.link / track local·remote·match | 全部写入并双向合并；Cookie 回写 Keychain、脚本回写 Application Support、身份回写设备存储 |
+| 歌单平台绑定 | `SyncPlaylist.link` + 绑定刷新 | 自建歌单可绑定账号歌单或粘贴链接；刷新只并入新曲目，不冲掉本地编辑 |
+| 本地文件身份 | `local:sha256:`（首尾 64KB + 大小） | `LocalFileSignature` + 缓存索引；合并时按指纹落回本机路径，找不到的计入“只在其它设备” |
+| 登录设备身份 | 汽水 device/install/report 三份 + 网易云 weblog 设备号 | `DeviceIdentityStore` 持久化、可重置、随同步走 |
+| 节拍对齐过渡 | Automix（BeatTracker + 双轨混音） | 节拍对齐的淡出淡入 + 曲过半预取下一首；**双轨同时出声仍未做** |
+| 酷狗歌单曲目 | 歌单详情 | `KugouProvider.playlistSongs`（mobilecdn special/song 分页） |
+| K 歌实时耳返 | AudioRecord 混音耳返 | `KaraokeMonitor`（AVAudioEngine input→混响→输出，仅耳机时允许） |
+| iPad 分屏 | 折叠屏/双屏适配 | ≥820 三栏、600–820 内容+播放两栏、<600 单列 |
 
 ## 总览
 

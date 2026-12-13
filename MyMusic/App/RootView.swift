@@ -19,6 +19,9 @@ struct RootView: View {
             Group {
                 if sizeClass == .regular && geo.size.width >= 820 {
                     tabletLayout
+                } else if geo.size.width >= 600 {
+                    // iPad 分屏 / Slide Over 展开：没有侧栏，但右侧仍给播放窗格留位置。
+                    splitLayout(narrow: geo.size.width < 700)
                 } else {
                     phoneLayout
                 }
@@ -126,6 +129,24 @@ struct RootView: View {
         .ignoresSafeArea(.keyboard)
     }
 
+    /// 中等宽度：内容 + 右侧播放窗格。窄一点时播放窗格收窄到 268。
+    private func splitLayout(narrow: Bool) -> some View {
+        HStack(spacing: 0) {
+            NavigationStack(path: $model.path) {
+                tabContent
+                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationDestination(for: Route.self) { destination($0) }
+            }
+            .tint(model.theme(for: systemScheme).palette.primary)
+            NowPlayingPane()
+                .frame(width: narrow ? 268 : 320)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            BottomChrome()
+        }
+        .ignoresSafeArea(.keyboard)
+    }
+
     // MARK: - Tab 内容
 
     @ViewBuilder
@@ -179,10 +200,12 @@ struct RootView: View {
             if let playlist = model.library.playlist(id) {
                 SongCollectionView(
                     title: playlist.name,
-                    subtitle: "自建歌单 · \(playlist.songs.count) 首",
+                    subtitle: (playlist.link?.bound == true ? "已绑定平台歌单 · " : "自建歌单 · ")
+                        + "\(playlist.songs.count) 首",
                     songs: playlist.songs,
                     emptyTitle: "歌单还是空的",
-                    emptyMessage: "在歌曲菜单里选「加入歌单」"
+                    emptyMessage: "在歌曲菜单里选「加入歌单」，或点右上角绑定平台歌单",
+                    playlistID: id
                 )
             } else {
                 EmptyStateView(icon: "questionmark.folder", title: "歌单不存在", message: "可能已经被删除了")

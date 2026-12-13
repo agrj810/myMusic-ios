@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		BE98C3FB7EB0DAFC3E4EF395 /* LocalFileSignature.swift in Sources */ = {isa = PBXBuildFile; fileRef = E83E68A7FD688943A9FE87E8 /* LocalFileSignature.swift */; };
+		49DF281BE7A8CBE6258852A5 /* DeviceIdentityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE7DD0ED190FB499981A3F8C /* DeviceIdentityStore.swift */; };
+		6E6A969DA9328DD551E733E8 /* AutomixPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D6B9EB9049F327CE9BE1F37 /* AutomixPlanner.swift */; };
+		A1818C4B66F388E85F509AEB /* KaraokeMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3014A799C36EB5D7EFBD1161 /* KaraokeMonitor.swift */; };
+		D9C1505549F1B08B3EF675C2 /* PlaylistBindingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 735630506929AAF21C12E552 /* PlaylistBindingView.swift */; };
 		A5D5F77E4ACC3458487BFFB6 /* LXHostPreload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84133E0F101BBA8CBEA6F0BD /* LXHostPreload.swift */; };
 		23C7D7D6AE14074E0A99F728 /* LXScriptRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C95E6210E6B86E9DE88BC1E /* LXScriptRuntime.swift */; };
 		AE82CA9B2FF5CD112172EA7F /* LXJSCustomSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7776CF3A6E49BA015BBE8CA /* LXJSCustomSource.swift */; };
@@ -146,6 +151,11 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		E83E68A7FD688943A9FE87E8 /* LocalFileSignature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalFileSignature.swift; path = MyMusic/Core/Library/LocalFileSignature.swift; sourceTree = SOURCE_ROOT; };
+		DE7DD0ED190FB499981A3F8C /* DeviceIdentityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeviceIdentityStore.swift; path = MyMusic/Core/Security/DeviceIdentityStore.swift; sourceTree = SOURCE_ROOT; };
+		0D6B9EB9049F327CE9BE1F37 /* AutomixPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AutomixPlanner.swift; path = MyMusic/Core/Player/AutomixPlanner.swift; sourceTree = SOURCE_ROOT; };
+		3014A799C36EB5D7EFBD1161 /* KaraokeMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KaraokeMonitor.swift; path = MyMusic/Core/Karaoke/KaraokeMonitor.swift; sourceTree = SOURCE_ROOT; };
+		735630506929AAF21C12E552 /* PlaylistBindingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlaylistBindingView.swift; path = MyMusic/UI/Detail/PlaylistBindingView.swift; sourceTree = SOURCE_ROOT; };
 		84133E0F101BBA8CBEA6F0BD /* LXHostPreload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LXHostPreload.swift; path = MyMusic/Core/Sources/LXJS/LXHostPreload.swift; sourceTree = "<group>"; };
 		4C95E6210E6B86E9DE88BC1E /* LXScriptRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LXScriptRuntime.swift; path = MyMusic/Core/Sources/LXJS/LXScriptRuntime.swift; sourceTree = "<group>"; };
 		A7776CF3A6E49BA015BBE8CA /* LXJSCustomSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LXJSCustomSource.swift; path = MyMusic/Core/Sources/LXJS/LXJSCustomSource.swift; sourceTree = "<group>"; };
@@ -793,6 +803,11 @@
 			files = (
 				A038D90FFAE6997484B9E0F4 /* AddToPlaylistSheet.swift in Sources */,
 				69BB975A853010D8DFAF3DC4 /* AppModel.swift in Sources */,
+				BE98C3FB7EB0DAFC3E4EF395 /* LocalFileSignature.swift in Sources */,
+				49DF281BE7A8CBE6258852A5 /* DeviceIdentityStore.swift in Sources */,
+				6E6A969DA9328DD551E733E8 /* AutomixPlanner.swift in Sources */,
+				A1818C4B66F388E85F509AEB /* KaraokeMonitor.swift in Sources */,
+				D9C1505549F1B08B3EF675C2 /* PlaylistBindingView.swift in Sources */,
 				0002A7D98C943E8534C4E75E /* AudioPlayer.swift in Sources */,
 				A926BA318C28B358EAC70E22 /* BottomChrome.swift in Sources */,
 				994559AA0F73C24EB77FA8FC /* ChartsView.swift in Sources */,
@@ -928,11 +943,11 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGN_ENTITLEMENTS = MyMusicWidget/MyMusicWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MyMusicWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				MARKETING_VERSION = 1.7.15;
+				MARKETING_VERSION = 1.7.16;
 				PRODUCT_BUNDLE_IDENTIFIER = com.github.mytv.music.ios.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -949,7 +964,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = MyMusic/Resources/MyMusic.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -966,7 +981,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.7.15;
+				MARKETING_VERSION = 1.7.16;
 				PRODUCT_BUNDLE_IDENTIFIER = com.github.mytv.music.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTS_MACCATALYST = NO;
@@ -984,7 +999,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = MyMusic/Resources/MyMusic.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1001,7 +1016,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.7.15;
+				MARKETING_VERSION = 1.7.16;
 				PRODUCT_BUNDLE_IDENTIFIER = com.github.mytv.music.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTS_MACCATALYST = NO;
@@ -1019,11 +1034,11 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGN_ENTITLEMENTS = MyMusicWidget/MyMusicWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MyMusicWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				MARKETING_VERSION = 1.7.15;
+				MARKETING_VERSION = 1.7.16;
 				PRODUCT_BUNDLE_IDENTIFIER = com.github.mytv.music.ios.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;

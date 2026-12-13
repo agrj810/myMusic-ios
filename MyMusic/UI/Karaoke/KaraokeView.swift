@@ -12,6 +12,8 @@ struct KaraokeView: View {
     @State private var editingTake: KaraokeController.Take?
     @State private var showSettings = false
     @State private var duet: KaraokeDuetPart = KaraokePreferences.duet
+    @StateObject private var monitor = KaraokeMonitor.shared
+    @State private var showMonitorPanel = false
 
     private var player: AudioPlayer { model.player }
 
@@ -67,6 +69,7 @@ struct KaraokeView: View {
             player.volume = Float(min(1, max(0, value)))
         }
         .onDisappear {
+            monitor.stop()
             if karaoke.isRecording { karaoke.stop() }
             karaoke.stopPreview()
             player.volume = 1
@@ -79,6 +82,10 @@ struct KaraokeView: View {
         .sheet(item: $editingTake) { take in
             renameSheet(take)
                 .presentationDetents([.height(230)])
+        }
+        .sheet(isPresented: $showMonitorPanel) {
+            monitorPanel
+                .presentationDetents([.height(300)])
         }
         .sheet(isPresented: $showSettings) {
             KaraokeSettingsView()
@@ -104,6 +111,14 @@ struct KaraokeView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.75))
             Spacer()
+            Button { showMonitorPanel = true } label: {
+                Image(systemName: monitor.running ? "ear.badge.waveform" : "ear")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(monitor.running ? theme.palette.accent : .white.opacity(0.85))
+                    .frame(width: 38, height: 38)
+                    .background(.white.opacity(monitor.running ? 0.22 : 0.1), in: Circle())
+            }
+            .buttonStyle(.plain)
             Button { showSettings = true } label: {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 16, weight: .semibold))
@@ -214,6 +229,49 @@ struct KaraokeView: View {
             Slider(value: $accompaniment, in: 0.2...1).tint(theme.palette.accent).frame(width: 92)
         }
         .padding(.top, 8)
+    }
+
+    private var monitorPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("实时耳返").font(.system(size: 17, weight: .bold))
+                    Text(monitor.headphonesConnected ? "已连接耳机，可以边唱边听" : "需要戴耳机；外放会啸叫")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { monitor.running },
+                    set: { $0 ? monitor.start() : monitor.stop() }
+                ))
+                .labelsHidden()
+                .disabled(!monitor.headphonesConnected && !monitor.running)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("耳返音量").font(.system(size: 13))
+                    Spacer()
+                    Text(String(format: "%.0f%%", monitor.gain * 100)).font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+                Slider(value: $monitor.gain, in: 0...1)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("混响").font(.system(size: 13))
+                    Spacer()
+                    Text(String(format: "%.0f%%", monitor.reverbMix)).font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+                Slider(value: $monitor.reverbMix, in: 0...100, step: 5)
+            }
+            if let error = monitor.lastError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.orange)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(20)
     }
 
     private var controls: some View {

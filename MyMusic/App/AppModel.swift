@@ -615,6 +615,10 @@ final class AppModel: ObservableObject {
         let id = SourceCatalog.canonical(source)
         SecretStore.set(cookie, for: "cookie-\(id)")
         UserDefaults.standard.removeObject(forKey: "myMusic.cookie.\(id)")
+        // 同步用的时间戳；退出登录写墓碑，别的设备合并时才知道真的退了。
+        UserDefaults.standard.set(ISO8601DateFormatter().string(from: Date()),
+                                  forKey: "myMusic.cookie.stamp.\(id)")
+        UserDefaults.standard.removeObject(forKey: "myMusic.cookie.deleted.\(id)")
         // SecretStore 不参与 SwiftUI 发布；先落一个占位账号，
         // 保证扫码成功后账号页立刻从“未登录”切到“已登录”，即使资料接口暂时失败。
         if accounts[id] == nil {
@@ -631,6 +635,9 @@ final class AppModel: ObservableObject {
     func logout(_ source: String) {
         let id = SourceCatalog.canonical(source)
         SecretStore.remove(key: "cookie-\(id)", defaultsKey: "myMusic.cookie.\(id)")
+        UserDefaults.standard.set(ISO8601DateFormatter().string(from: Date()),
+                                  forKey: "myMusic.cookie.deleted.\(id)")
+        UserDefaults.standard.removeObject(forKey: "myMusic.cookie.stamp.\(id)")
         accounts.removeValue(forKey: id)
         Task { await SourceRegistry.shared.provider(id)?.logout() }
         showToast("已退出 \(SourceCatalog.name(id))")

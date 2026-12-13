@@ -73,6 +73,9 @@ final class AudioPlayer: NSObject, ObservableObject {
     private var lyricTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
     private var resolvedURLs: [String: URL] = [:]
+    /// 最近一次过渡计划，界面用来显示「已按 96 BPM 对齐 6 拍」。
+    @Published private(set) var lastAutomixPlan: AutomixPlan?
+    private var prefetchAttempted: Set<String> = []
     private var sleepTimerTask: Task<Void, Never>?
     private var restoredPosition: Double = 0
     private var lastPersist = Date.distantPast
@@ -121,6 +124,13 @@ final class AudioPlayer: NSObject, ObservableObject {
             UserDefaults.standard.set(newValue, forKey: Self.crossfadeEnabledKey)
             if !newValue { cancelCrossfade() }
         }
+    }
+
+    static let automixBeatAlignKey = "myMusic.player.automixBeatAlign"
+    /// 过渡按当前歌的 BPM 对齐到整拍（本地歌只有分析过才有 BPM）。
+    var automixBeatAlign: Bool {
+        get { UserDefaults.standard.object(forKey: Self.automixBeatAlignKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: Self.automixBeatAlignKey) }
     }
 
     var crossfadeDuration: Double {
@@ -173,13 +183,22 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
     }
 
+    /// 实际淡出提前量：与 startCrossfadeOut 用的同一个计划，保证淡出正好落在曲末。
+    private var automixLeadSeconds: Double {
+        AutomixPlanner.plan(for: current, target: crossfadeDuration,
+                            aligned: automixBeatAlign).fadeSeconds
+    }
+
     private func startCrossfadeOut() {
         guard crossfadeEnabled, !transitionStarted, isPlaying, duration > 8 else { return }
         transitionStarted = true
         transitionTask?.cancel()
         transitionTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            let seconds = self.crossfadeDuration
+            let plan = AutomixPlanner.plan(for: self.current, target: self.crossfadeDuration,
+                                           aligned: self.automixBeatAlign)
+            lastAutomixPlan = plan
+            let seconds = plan.fadeSeconds
             let steps = max(8, Int(seconds * 8))
             for step in 1...steps {
                 guard !Task.isCancelled, self.isPlaying else { return }
@@ -233,6 +252,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         index = min(max(0, startAt), songs.count - 1)
         current = songs[index]
         resolvedURLs = [:]
+        prefetchAttempted = []
         restoredPosition = 0
         cancelCrossfade()
         persistQueue()
@@ -547,7 +567,9 @@ final class AudioPlayer: NSObject, ObservableObject {
     private func prefetchNextURL() {
         guard repeatMode != .shuffle, queue.indices.contains(index + 1) else { return }
         let song = queue[index + 1]
-        guard song.localPath == nil, resolvedURLs[song.id] == nil, let resolver else { return }
+        guard song.localPath == nil, resolvedURLs[song.id] == nil,
+              !prefetchAttempted.contains(song.id), let resolver else { return }
+        prefetchAttempted.insert(song.id)
         Task { [weak self] in
             guard let track = try? await resolver(song) else { return }
             self?.resolvedURLs[song.id] = track.url
@@ -617,9 +639,12 @@ final class AudioPlayer: NSObject, ObservableObject {
                 if self.isPlaying, self.crossfadeEnabled, !self.transitionStarted,
                    self.duration > 8, self.repeatMode != .repeatOne,
                    self.current != nil, self.queue.count > 1,
-                   self.duration - self.position <= self.crossfadeDuration,
+                   self.duration - self.position <= self.automixLeadSeconds,
                    self.duration - self.position > 0 {
                     self.startCrossfadeOut()
+                }
+                if self.duration > 20, self.position > self.duration * 0.45 {
+                    self.prefetchNextURL()
                 }
                 if self.isPlaying, Date().timeIntervalSince(self.lastPersist) > 8 {
                     self.persistQueue()

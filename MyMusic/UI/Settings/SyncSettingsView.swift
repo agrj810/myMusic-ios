@@ -32,6 +32,16 @@ struct SyncSettingsView: View {
                     }
                     .tint(theme.palette.primary)
 
+                    Toggle(isOn: $sync.syncCredentials) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("同步平台登录态").font(.system(size: 15, weight: .semibold))
+                            Text("把各平台 Cookie、洛雪脚本和设备身份一并写入同步文件；云端会存明文，公共仓库/Gist 请关掉")
+                                .font(.system(size: 12))
+                                .foregroundStyle(theme.palette.onSurfaceVariant)
+                        }
+                    }
+                    .tint(theme.palette.primary)
+
                     Divider().overlay(theme.palette.outlineVariant.opacity(0.4))
 
                     switch sync.backend {
@@ -63,6 +73,27 @@ struct SyncSettingsView: View {
                 }
             }
 
+            SettingsCard(title: "登录设备身份") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("汽水的 `device_id` / `install_id` 与网易云播放上报的设备号会持久保存，并随同步文件带到其它设备。重置后需要重新登录对应平台。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.palette.onSurfaceVariant)
+                    HStack(spacing: 10) {
+                        Button("重置汽水设备") {
+                            DeviceIdentityStore.shared.rotateSoda()
+                            model.showToast("汽水设备身份已重置，请重新登录")
+                        }
+                        .buttonStyle(.bordered)
+                        Button("重置网易云设备") {
+                            DeviceIdentityStore.shared.rotateNetease()
+                            model.showToast("网易云播放上报设备号已重置")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .font(.system(size: 13))
+                }
+            }
+
             if case let .working(text) = sync.status {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -85,7 +116,7 @@ struct SyncSettingsView: View {
                     .foregroundStyle(.orange)
             }
 
-            Text("同步文件为 `mymusic-library.json`，`schema` / `playlists` / `favorites` / `favoriteTombstones` / `playlistTombstones` 与上游 v3 对齐。删除喜欢或歌单会写墓碑，合并时按时间戳避免旧设备把删除项合回来；超过 1 MB 会提示。Gist 与 Gitee 的 Token 只保存在本机偏好设置；WebDAV 密码同样不上传到第三方。Gitee 仓库需要先建好，路径不存在时首次上传会创建。")
+            Text("同步文件为 `mymusic-library.json`，`schema` / `playlists` / `favorites` / `cookies` / `lxSources` / `sodaIdentity` / `neteaseIdentity` 与上游 v3 对齐。歌单带平台绑定（`link`），本地歌带 `local` / `remote` / `match` 三组线索，换设备按文件指纹能找回同一首歌。删除喜欢、歌单、退出登录都会写墓碑，合并时按时间戳避免旧设备把删除项合回来；超过 1 MB 会提示。Gist 与 Gitee 的 Token 只保存在本机偏好设置；WebDAV 密码同样不上传到第三方。")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.palette.onSurfaceVariant.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)

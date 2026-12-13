@@ -344,8 +344,11 @@ struct SongCollectionView: View {
     let songs: [Song]
     var emptyTitle = "这里还是空的"
     var emptyMessage = "去榜单或歌单里挑几首吧"
+    /// 自建歌单详情传这个，标题栏才会出现「绑定平台歌单」。
+    var playlistID: UUID? = nil
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
+    @State private var showBinding = false
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -353,6 +356,12 @@ struct SongCollectionView: View {
                 HStack {
                     CircleIconButton(icon: "arrow.left", size: 44) { model.pop() }
                     Spacer()
+                    if let playlistID {
+                        CircleIconButton(icon: model.library.playlist(playlistID)?.link?.bound == true
+                                         ? "link.circle.fill" : "link", size: 44) {
+                            showBinding = true
+                        }
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 6)
@@ -396,6 +405,13 @@ struct SongCollectionView: View {
         .background(theme.palette.surface)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showBinding) {
+            if let playlistID {
+                PlaylistBindingView(playlistID: playlistID, initialProvider: model.sourceID)
+                    .environmentObject(model)
+                    .environment(\.appTheme, theme)
+            }
+        }
     }
 }
 

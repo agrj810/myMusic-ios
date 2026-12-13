@@ -286,15 +286,17 @@ final class SodaProvider: MusicSourceProvider {
 
     private func signedGet(path: String, extra: [String: String]) async throws -> [String: Any] {
         let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
-        let device = String(timestamp)
+        let identity = DeviceIdentityStore.shared.soda
+        let device = identity.deviceId
         var params: [String: String] = [
             "aid": "386088", "app_name": "luna_pc", "region": "cn",
             "geo_region": "cn", "os_region": "cn", "sim_region": "",
-            "device_id": device, "cdid": "", "iid": String(timestamp + 1),
+            "device_id": device, "cdid": "", "iid": identity.installId,
             "version_name": "3.3.0", "version_code": "30030000", "channel": "official",
             "build_mode": "master", "network_carrier": "", "ac": "wifi",
             "tz_name": "Asia/Shanghai", "resolution": "", "device_platform": "windows",
-            "device_type": "Windows", "os_version": "Windows 11", "fp": device
+            "device_type": "Windows", "os_version": "Windows 11",
+            "fp": identity.reportDeviceId.isEmpty ? device : identity.reportDeviceId
         ]
         for (key, value) in extra { params[key] = value }
         let query = params.keys.sorted().map {
@@ -334,15 +336,17 @@ final class SodaProvider: MusicSourceProvider {
 
     private func signedPost(path: String, body: String, cookie: String) async throws -> [String: Any] {
         let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
-        let device = String(timestamp)
+        let identity = DeviceIdentityStore.shared.soda
+        let device = identity.deviceId
         let params: [String: String] = [
             "aid": "386088", "app_name": "luna_pc", "region": "cn",
             "geo_region": "cn", "os_region": "cn", "sim_region": "",
-            "device_id": device, "cdid": "", "iid": String(timestamp + 1),
+            "device_id": device, "cdid": "", "iid": identity.installId,
             "version_name": "3.3.0", "version_code": "30030000", "channel": "official",
             "build_mode": "master", "network_carrier": "", "ac": "wifi",
             "tz_name": "Asia/Shanghai", "resolution": "", "device_platform": "windows",
-            "device_type": "Windows", "os_version": "Windows 11", "fp": device
+            "device_type": "Windows", "os_version": "Windows 11",
+            "fp": identity.reportDeviceId.isEmpty ? device : identity.reportDeviceId
         ]
         let query = params.keys.sorted().map {
             "\(ProviderHTTP.encode($0))=\(ProviderHTTP.encode(params[$0] ?? ""))"

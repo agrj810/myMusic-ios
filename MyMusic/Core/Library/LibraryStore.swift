@@ -2,11 +2,24 @@ import Foundation
 import Combine
 import Network
 
+/// 平台歌单绑定。只记 provider / id / cover；刷新时间与节流各设备自己管，不进同步文件。
+struct PlaylistLink: Codable, Hashable {
+    var provider: String
+    var id: String
+    var cover: String = ""
+    /// 本机上次从平台刷新的时间（不参与同步）。
+    var syncedAt: Date? = nil
+
+    var bound: Bool { !provider.isEmpty && !id.isEmpty }
+}
+
 struct CustomPlaylist: Identifiable, Hashable, Codable {
     var id: UUID = UUID()
     var name: String
     var songs: [Song] = []
     var createdAt: Date = Date()
+    /// 绑定的平台歌单；nil 表示纯本地歌单（不参与平台刷新）。
+    var link: PlaylistLink? = nil
 }
 
 private struct LibrarySnapshot: Codable {
@@ -232,6 +245,54 @@ final class LibraryStore: ObservableObject {
 
     func playlist(_ id: UUID) -> CustomPlaylist? {
         playlists.first(where: { $0.id == id })
+    }
+
+    // MARK: - 平台歌单绑定
+
+    /// 绑定一个平台歌单。绑定后可以用「刷新」把平台曲目合并进来，编辑内容不会被冲掉。
+    func bind(_ playlistID: UUID, to link: PlaylistLink) {
+        guard let index = playlists.firstIndex(where: { $0.id == playlistID }) else { return }
+        playlists[index].link = link
+        syncMeta.playlistDates[playlistID.uuidString] = Date().timeIntervalSince1970
+        save()
+        saveMeta()
+    }
+
+    func unbind(_ playlistID: UUID) {
+        guard let index = playlists.firstIndex(where: { $0.id == playlistID }) else { return }
+        playlists[index].link = nil
+        syncMeta.playlistDates[playlistID.uuidString] = Date().timeIntervalSince1970
+        save()
+        saveMeta()
+    }
+
+    /// 把平台曲目并入绑定歌单：按 song.id 去重，已在本地的保留本地版本。
+    /// 返回新增数量；`replaced` 为 true 时按「平台为准」重排（本地额外曲目仍保留在末尾）。
+    @discardableResult
+    func mergePlatformTracks(_ songs: [Song], into playlistID: UUID, replaceOrder: Bool = false) -> Int {
+        guard let index = playlists.firstIndex(where: { $0.id == playlistID }) else { return 0 }
+        var existing = Set(playlists[index].songs.map(\.id))
+        var added = 0
+        for song in songs where !existing.contains(song.id) {
+            playlists[index].songs.append(song)
+            existing.insert(song.id)
+            added += 1
+        }
+        if replaceOrder {
+            let platform = songs
+            let platformKeys = Set(platform.map(\.id))
+            let extras = playlists[index].songs.filter { !platformKeys.contains($0.id) }
+            playlists[index].songs = platform + extras
+        }
+        if let link = playlists[index].link {
+            var updated = link
+            updated.syncedAt = Date()
+            playlists[index].link = updated
+        }
+        syncMeta.playlistDates[playlistID.uuidString] = Date().timeIntervalSince1970
+        save()
+        saveMeta()
+        return added
     }
 
     // MARK: - 下载
