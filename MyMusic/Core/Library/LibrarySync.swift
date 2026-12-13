@@ -73,6 +73,11 @@ struct SyncTrackDTO: Codable, Hashable {
     var remote: SyncRemoteRef? = nil
     var match: SyncMatchRef? = nil
 
+    private enum CodingKeys: String, CodingKey {
+        case key, provider, id, title, artist, album, durationSec, cover
+        case extra, ext, local, remote, match
+    }
+
     init(_ song: Song, local: SyncLocalRef? = nil, remote: SyncRemoteRef? = nil, match: SyncMatchRef? = nil) {
         key = song.key
         provider = song.source
@@ -203,6 +208,10 @@ struct SyncPlaylistDTO: Codable, Hashable {
     /// 绑定的平台歌单（v3 起随歌单同步），nil 表示没绑定。
     var link: SyncLinkDTO? = nil
 
+    private enum CodingKeys: String, CodingKey {
+        case id, name, createdAt, updatedAt, deletedAt, tracks, link
+    }
+
     init(id: String, name: String, createdAt: String, updatedAt: String,
          deletedAt: String? = nil, tracks: [SyncTrackDTO], link: SyncLinkDTO? = nil) {
         self.id = id
@@ -234,6 +243,10 @@ struct SyncFavoriteDTO: Codable, Hashable {
     var track: SyncTrackDTO? = nil
 
     var song: Song? { track?.song }
+
+    private enum CodingKeys: String, CodingKey {
+        case key, addedAt, deletedAt, track
+    }
 
     init(key: String, addedAt: String, deletedAt: String? = nil, track: SyncTrackDTO? = nil) {
         self.key = key
