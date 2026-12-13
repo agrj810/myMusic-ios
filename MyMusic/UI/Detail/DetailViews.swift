@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 // MARK: - 歌单 / 榜单详情
 
@@ -35,23 +36,22 @@ struct PlaylistDetailView: View {
                 } else if failed || songs.isEmpty {
                     EmptyStateView(icon: "music.note", title: "没有拿到歌曲", message: "网络或接口暂时不可用，稍后重试")
                 } else {
-                    VStack(spacing: 8) {
-                        ForEach(songs.indices, id: \.self) { index in
-                            SongRow(
-                                song: songs[index],
-                                index: isChart ? index + 1 : nil,
-                                selecting: selecting,
-                                selected: selected.contains(songs[index].id),
-                                onTap: {
-                                    if selecting {
-                                        if selected.contains(songs[index].id) { selected.remove(songs[index].id) }
-                                        else { selected.insert(songs[index].id) }
-                                    } else {
-                                        model.play(songs, startAt: index)
-                                    }
+                    ForEach(songs.indices, id: \.self) { index in
+                        SongRow(
+                            song: songs[index],
+                            index: isChart ? index + 1 : nil,
+                            selecting: selecting,
+                            selected: selected.contains(songs[index].id),
+                            onTap: {
+                                if selecting {
+                                    if selected.contains(songs[index].id) { selected.remove(songs[index].id) }
+                                    else { selected.insert(songs[index].id) }
+                                } else {
+                                    model.play(songs, startAt: index)
                                 }
-                            )
-                        }
+                            }
+                        )
+                        .padding(.vertical, 4)
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
@@ -180,6 +180,19 @@ struct PlaylistDetailView: View {
             .buttonStyle(.plain)
 
             Button {
+                let id = model.library.createPlaylist(named: isChart ? "\(displayItem.name) · 榜单" : displayItem.name)
+                model.library.add(songs, to: id)
+                model.showToast("已保存到自建歌单")
+            } label: {
+                Image(systemName: "text.badge.plus")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(theme.palette.onPrimaryContainer)
+                    .frame(width: 44, height: 44)
+                    .background(theme.palette.primaryContainer, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(songs.isEmpty)
+            Button {
                 selecting.toggle()
                 selected.removeAll()
             } label: {
@@ -274,12 +287,22 @@ struct PlaylistDetailView: View {
         loading = true
         failed = false
         let cookie = model.cookie(for: source)
-        let providerID = source == "mhub" ? item.id : rawID
-        if item.extra["kind"] == "hot",
-           let value = try? await model.chartSongs(for: item), !value.isEmpty {
-            songs = value
-            failed = false
-        } else if let provider = SourceRegistry.shared.provider(source),
+        let providerID = ["mhub", "soda", "bodian"].contains(source) ? displayItem.id : rawID
+        if isChart || item.extra["kind"] == "toplist" || item.extra["kind"] == "hot" {
+            do {
+                let value = try await model.chartSongs(for: displayItem)
+                if !value.isEmpty {
+                    songs = value
+                    failed = false
+                    loading = false
+                    return
+                }
+                AppLog.shared.warning("榜单", "榜单歌曲为空：source=\(source) id=\(displayItem.id)")
+            } catch {
+                AppLog.shared.error("榜单", "榜单歌曲加载失败：source=\(source) id=\(displayItem.id)", error)
+            }
+        }
+        if let provider = SourceRegistry.shared.provider(source),
            provider.info.playlistSongs,
            let value = try? await provider.playlistSongs(cookie: cookie, id: providerID),
            !value.isEmpty {
@@ -297,6 +320,9 @@ struct PlaylistDetailView: View {
             failed = songs.isEmpty
         } else {
             failed = true
+        }
+        if failed {
+            AppLog.shared.error("详情", "没有拿到歌曲：source=\(source) id=\(displayItem.id) kind=\(displayItem.extra["kind"] ?? "-")")
         }
         loading = false
     }
@@ -355,12 +381,11 @@ struct SongCollectionView: View {
                 if songs.isEmpty {
                     EmptyStateView(icon: "heart", title: emptyTitle, message: emptyMessage)
                 } else {
-                    VStack(spacing: 8) {
-                        ForEach(songs.indices, id: \.self) { index in
-                            SongRow(song: songs[index]) {
-                                model.play(songs, startAt: index)
-                            }
+                    ForEach(songs.indices, id: \.self) { index in
+                        SongRow(song: songs[index]) {
+                            model.play(songs, startAt: index)
                         }
+                        .padding(.vertical, 4)
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
@@ -379,15 +404,29 @@ struct SongCollectionView: View {
 struct LocalMusicView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
+    @ObservedObject private var matches = LocalMatchStore.shared
     @State private var songs: [Song] = []
     @State private var scanning = false
+    @State private var showImporter = false
+    @State private var matchingIDs: Set<String> = []
+    @State private var matchAllCount = 0
+    @State private var matchingAll = false
+    @State private var duplicates: [LocalAudioFingerprint.DuplicateGroup] = []
+    @State private var checkingDuplicates = false
+    @State private var metrics: [String: LocalAudioMetrics] = [:]
+    @State private var analyzingAll = false
+    @State private var lastDiff: LocalLibrary.ScanDiff?
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0) {
-                HStack {
+                HStack(spacing: 2) {
                     CircleIconButton(icon: "arrow.left", size: 44) { model.pop() }
                     Spacer()
+                    CircleIconButton(icon: "square.and.arrow.down") { showImporter = true }
+                    CircleIconButton(icon: "sparkles") { autoMatchAll() }
+                    CircleIconButton(icon: "waveform.path.ecg") { analyzeAll() }
+                    CircleIconButton(icon: "doc.on.doc") { checkDuplicates() }
                     CircleIconButton(icon: "arrow.clockwise") { rescan() }
                 }
                 .padding(.horizontal, 12)
@@ -395,29 +434,130 @@ struct LocalMusicView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("本地音乐").font(.system(size: 32, weight: .bold))
-                    Text("扫描「文件」App 中 myMusic/Music 与 Downloads 目录 · \(songs.count) 首")
+                    Text("扫描 Music 与 Downloads · \(songs.count) 首")
                         .font(.system(size: 13))
                         .foregroundStyle(theme.palette.onSurfaceVariant)
+                    if matchingAll {
+                        Text("正在匹配 \(matchAllCount)/\(songs.count)…")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(theme.palette.primary)
+                    }
+                    if analyzingAll {
+                        Text("正在分析响度与节拍…")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(theme.palette.primary)
+                    }
+                    if let diff = lastDiff, !diff.added.isEmpty || !diff.removed.isEmpty {
+                        Text("本次扫描 +\(diff.added.count) / −\(diff.removed.count)，未变 \(diff.unchangedCount)")
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.palette.onSurfaceVariant)
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
 
-                Text("把 mp3 / m4a / flac / wav 放进 Documents/Music；同名 .lrc 会作为歌词。标题、歌手优先读文件标签。")
+                Text("可直接从「文件」导入音频；同名 .lrc 会作为歌词。点「匹配平台歌曲」会在已启用音源里按歌名和歌手找对应版本，匹配只改显示与同步引用，不修改文件。")
                     .font(.system(size: 12))
                     .foregroundStyle(theme.palette.onSurfaceVariant)
                     .lineSpacing(3)
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
 
+                if checkingDuplicates {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.mini)
+                        Text("正在分析本地音频指纹…")
+                            .font(.system(size: 12))
+                            .foregroundStyle(theme.palette.onSurfaceVariant)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                }
+
+                if !duplicates.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("发现 \(duplicates.count) 组重复录音")
+                            .font(.system(size: 14, weight: .semibold))
+                        ForEach(duplicates) { group in
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(group.songs) { song in
+                                    HStack {
+                                        Text(song.name).font(.system(size: 12)).lineLimit(1)
+                                        Spacer()
+                                        Text(ByteCountFormatter.string(fromByteCount: song.size, countStyle: .file))
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(theme.palette.onSurfaceVariant)
+                                        Button {
+                                            deleteLocal(song)
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(.red)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(10)
+                            .background(theme.palette.surfaceContainerLow, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                }
+
                 if scanning {
                     LoadingRow()
                 } else if songs.isEmpty {
-                    EmptyStateView(icon: "folder", title: "还没有本地音乐", message: "用「文件」App 打开 myMusic 文件夹，把歌拖进 Music 目录，再点右上角刷新")
+                    EmptyStateView(icon: "folder", title: "还没有本地音乐", message: "点右上角导入，或用「文件」App 把歌放进 myMusic/Music")
                 } else {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 10) {
                         ForEach(songs.indices, id: \.self) { index in
-                            SongRow(song: songs[index]) {
-                                model.play(songs, startAt: index)
+                            let song = songs[index]
+                            VStack(alignment: .leading, spacing: 4) {
+                                SongRow(song: song) {
+                                    model.play(songs, startAt: index)
+                                }
+                                HStack(spacing: 8) {
+                                    if matchingIDs.contains(song.id) {
+                                        ProgressView().controlSize(.mini)
+                                        Text("正在匹配…").font(.system(size: 10)).foregroundStyle(theme.palette.onSurfaceVariant)
+                                    } else if let match = matches.matched(for: song) {
+                                        Image(systemName: "link").font(.system(size: 10))
+                                            .foregroundStyle(theme.palette.primary)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text("已匹配 · \(SourceCatalog.name(match.source)) · \(match.name)")
+                                                .font(.system(size: 10, weight: .medium))
+                                                .foregroundStyle(theme.palette.primary)
+                                                .lineLimit(1)
+                                            Text("\(match.artist) · \(match.album)")
+                                                .font(.system(size: 9))
+                                                .foregroundStyle(theme.palette.onSurfaceVariant)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                        Button("取消匹配") { matches.set(nil, for: song) }
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(theme.palette.onSurfaceVariant)
+                                    } else {
+                                        Image(systemName: "questionmark.circle").font(.system(size: 10))
+                                            .foregroundStyle(theme.palette.onSurfaceVariant)
+                                        Text("未匹配平台歌曲").font(.system(size: 10))
+                                            .foregroundStyle(theme.palette.onSurfaceVariant)
+                                        Spacer()
+                                        Button("匹配平台歌曲") { autoMatch(song) }
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(theme.palette.primary)
+                                    }
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.bottom, 3)
+                                if let metric = metrics[song.id] {
+                                    Text(metric.summary)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(theme.palette.primary)
+                                        .padding(.horizontal, 12)
+                                        .padding(.bottom, 2)
+                                }
                             }
                         }
                     }
@@ -430,7 +570,39 @@ struct LocalMusicView: View {
         .background(theme.palette.surface)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
+        .fileImporter(isPresented: $showImporter,
+                      allowedContentTypes: [.audio],
+                      allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls): importFiles(urls)
+            case .failure(let error): model.showToast("导入失败：\(error.localizedDescription)")
+            }
+        }
         .task { rescan() }
+    }
+
+    private func checkDuplicates() {
+        guard !checkingDuplicates else { return }
+        checkingDuplicates = true
+        let list = songs
+        Task { @MainActor in
+            duplicates = await Task.detached(priority: .utility) {
+                LocalAudioFingerprint.duplicateGroups(list)
+            }.value
+            checkingDuplicates = false
+            model.showToast(duplicates.isEmpty ? "没有发现重复录音" : "发现 \(duplicates.count) 组重复录音")
+        }
+    }
+
+    private func deleteLocal(_ song: Song) {
+        guard let path = song.localPath else { return }
+        try? FileManager.default.removeItem(atPath: path)
+        duplicates = duplicates.compactMap { group in
+            var next = group
+            next.songs.removeAll { $0.id == song.id }
+            return next.songs.count > 1 ? next : nil
+        }
+        rescan()
     }
 
     @MainActor
@@ -438,8 +610,91 @@ struct LocalMusicView: View {
         scanning = true
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 250_000_000)
-            songs = LocalLibrary.scan()
+            let diff = LocalLibrary.scanWithDiff(previous: songs)
+            songs = diff.songs
+            lastDiff = diff
+            var cached: [String: LocalAudioMetrics] = [:]
+            for song in diff.songs {
+                if let metric = LocalAudioAnalyzer.cachedMetrics(for: song) { cached[song.id] = metric }
+            }
+            metrics = cached
             scanning = false
+        }
+    }
+
+    private func analyzeAll() {
+        guard !analyzingAll, !songs.isEmpty else { return }
+        analyzingAll = true
+        let list = songs
+        Task { @MainActor in
+            for song in list {
+                guard !Task.isCancelled else { break }
+                if let metric = try? await Task.detached(priority: .utility, operation: {
+                    try LocalAudioAnalyzer.analyze(song: song)
+                }).value {
+                    metrics[song.id] = metric
+                }
+            }
+            analyzingAll = false
+            model.showToast("已完成 \(metrics.count)/\(list.count) 首响度与节拍分析")
+        }
+    }
+
+    private func importFiles(_ urls: [URL]) {
+        LocalLibrary.ensureDirectories()
+        var imported = 0
+        for url in urls {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            let ext = url.pathExtension
+            guard !ext.isEmpty else { continue }
+            let base = url.deletingPathExtension().lastPathComponent
+            var target = LocalLibrary.musicDirectory.appendingPathComponent(
+                LocalLibrary.safeFileName(base, ext: ext)
+            )
+            if FileManager.default.fileExists(atPath: target.path) {
+                target = LocalLibrary.musicDirectory.appendingPathComponent(
+                    LocalLibrary.safeFileName("\(base)-\(UUID().uuidString.prefix(6))", ext: ext)
+                )
+            }
+            do {
+                try FileManager.default.copyItem(at: url, to: target)
+                imported += 1
+            } catch {
+                model.showToast("导入 \(base) 失败：\(error.localizedDescription)")
+            }
+        }
+        if imported > 0 {
+            model.showToast("已导入 \(imported) 首本地音乐")
+            rescan()
+        }
+    }
+
+    private func autoMatch(_ song: Song) {
+        guard !matchingIDs.contains(song.id) else { return }
+        matchingIDs.insert(song.id)
+        Task { @MainActor in
+            let matched = await matches.autoMatch(song, cookieProvider: { model.cookie(for: $0) })
+            matchingIDs.remove(song.id)
+            if let matched {
+                model.showToast("已匹配：\(matched.name) · \(matched.artist)")
+            } else {
+                model.showToast("没有找到可靠匹配，可先补全标签")
+            }
+        }
+    }
+
+    private func autoMatchAll() {
+        guard !matchingAll else { return }
+        matchingAll = true
+        matchAllCount = 0
+        Task { @MainActor in
+            for song in songs where matches.matched(for: song) == nil {
+                matchAllCount += 1
+                _ = await matches.autoMatch(song, cookieProvider: { model.cookie(for: $0) })
+            }
+            matchingAll = false
+            model.showToast("匹配完成：\(matches.matches.count) 首已关联")
         }
     }
 }

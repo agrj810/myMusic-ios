@@ -10,6 +10,7 @@ final class SodaProvider: MusicSourceProvider {
         id: "soda", name: "汽水音乐",
         search: true, lyrics: true, parseSong: true,
         searchPlaylist: true, playlistSongs: true, parsePlaylist: true,
+        listeningModes: true,
         loginRequired: false,
         note: "匿名搜索/试听；整曲需汽水账号与 DRM"
     )
@@ -129,6 +130,89 @@ final class SodaProvider: MusicSourceProvider {
         return CollectionResult(kind: .playlist, playlist: playlist, songs: songs)
     }
 
+    // MARK: - 听歌模式
+
+    func listeningModes(cookie: String) async throws -> [ListeningMode] {
+        let body = try await signedGet(path: "/luna/pc/feed/mode", extra: [:])
+        guard int(body["status_code"]) == 0 else {
+            throw ProviderError.api("汽水听歌模式读取失败")
+        }
+        var modes: [ListeningMode] = []
+        var seen = Set<String>()
+
+        let bar = (body["feed_mode_bar"] as? [String: Any])?["feed_mode"] as? [[String: Any]] ?? []
+        for entry in bar where string(entry["type"]) == "preference_mode" {
+            let entity = entry["entity"] as? [String: Any] ?? [:]
+            let preference = string((entity["feed_preference_mode"] as? [String: Any])?["mode"])
+            guard !preference.isEmpty, seen.insert("pref:\(preference)").inserted else { continue }
+            modes.append(ListeningMode(
+                id: "pref:\(preference)",
+                name: string(entry["text"]).isEmpty ? "推荐" : string(entry["text"]),
+                source: "soda", cover: image(entry["url_info"]),
+                subtitle: "按你的口味推荐", group: "推荐",
+                extra: ["preference_mode": preference]
+            ))
+        }
+
+        let blocks = body["feed_mode_block"] as? [[String: Any]] ?? []
+        for block in blocks {
+            let group = string(block["title"]).isEmpty ? "场景音乐" : string(block["title"])
+            let entries = block["feed_mode"] as? [[String: Any]] ?? []
+            for entry in entries where string(entry["type"]) == "scene_mode" {
+                let entity = entry["entity"] as? [String: Any] ?? [:]
+                let scene = entity["feed_scene_mode"] as? [String: Any] ?? [:]
+                let sceneID = int(scene["scene_mode_id"])
+                let name = string(entry["text"]).trimmingCharacters(in: .whitespaces)
+                guard sceneID >= 0, !name.isEmpty, seen.insert("scene:\(sceneID)").inserted else { continue }
+                var extra = ["scene_mode_id": String(sceneID)]
+                let sub = string(scene["sub_queue_type"])
+                if !sub.isEmpty { extra["sub_queue_type"] = sub }
+                modes.append(ListeningMode(
+                    id: "scene:\(sceneID)", name: name, source: "soda",
+                    cover: image(entry["url_info"]), group: group, extra: extra
+                ))
+            }
+        }
+        guard !modes.isEmpty else { throw ProviderError.empty }
+        return modes
+    }
+
+    func listeningModeSongs(cookie: String, mode: ListeningMode) async throws -> [Song] {
+        let scene = Int(mode.extra["scene_mode_id"] ?? "")
+        let preference = mode.extra["preference_mode"] ?? ""
+        guard scene != nil || !preference.isEmpty else {
+            throw ProviderError.api("无效的汽水听歌模式")
+        }
+        var preferencePayload: [String: Any] = [:]
+        if let scene { preferencePayload["scene_mode_id"] = scene }
+        else { preferencePayload["preference_mode"] = preference }
+        let payload: [String: Any] = [
+            "played_media": [],
+            "is_first_request": true,
+            "is_did_first_request": true,
+            "feed_counts": ["mix_session_count": 1],
+            "feed_preference": preferencePayload,
+            "count": 10
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+        let bodyText = String(decoding: data, as: UTF8.self)
+        let body = try await signedPost(path: "/luna/pc/feed/song-tab", body: bodyText, cookie: cookie)
+        let items = body["items"] as? [[String: Any]] ?? []
+        var seen = Set<String>()
+        let songs = items.compactMap { item -> Song? in
+            guard string(item["type"]) == "track" else { return nil }
+            let entity = item["entity"] as? [String: Any] ?? [:]
+            let wrapper = entity["track_wrapper"] as? [String: Any] ?? [:]
+            guard let track = wrapper["track"] as? [String: Any],
+                  let song = self.song(track), seen.insert(song.id).inserted else { return nil }
+            return song
+        }
+        guard !songs.isEmpty else {
+            throw ProviderError.api("「\(mode.name)」暂时没有歌曲")
+        }
+        return songs
+    }
+
     // MARK: - Track
 
     private func trackBody(id: String) async throws -> [String: Any] {
@@ -246,6 +330,54 @@ final class SodaProvider: MusicSourceProvider {
             throw ProviderError.api("汽水返回不是 JSON（可能被风控）")
         }
         return body
+    }
+
+    private func signedPost(path: String, body: String, cookie: String) async throws -> [String: Any] {
+        let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
+        let device = String(timestamp)
+        let params: [String: String] = [
+            "aid": "386088", "app_name": "luna_pc", "region": "cn",
+            "geo_region": "cn", "os_region": "cn", "sim_region": "",
+            "device_id": device, "cdid": "", "iid": String(timestamp + 1),
+            "version_name": "3.3.0", "version_code": "30030000", "channel": "official",
+            "build_mode": "master", "network_carrier": "", "ac": "wifi",
+            "tz_name": "Asia/Shanghai", "resolution": "", "device_platform": "windows",
+            "device_type": "Windows", "os_version": "Windows 11", "fp": device
+        ]
+        let query = params.keys.sorted().map {
+            "\(ProviderHTTP.encode($0))=\(ProviderHTTP.encode(params[$0] ?? ""))"
+        }.joined(separator: "&")
+        let url = api + path + "?" + query
+        var headers = [
+            "User-Agent": "LunaPC/3.3.0(359450208)",
+            "x-luna-background-type": "foreground",
+            "x-luna-is-background-req": "0",
+            "x-luna-is-local-user": "1",
+            "Content-Type": "application/json"
+        ]
+        let signBody: [String: Any] = [
+            "url": url, "method": "POST", "body": body, "headers": headers, "ts_ms": timestamp
+        ]
+        let signData = try JSONSerialization.data(withJSONObject: signBody)
+        let signResult = try await http.postJSON(signer, body: String(decoding: signData, as: UTF8.self), headers: [
+            "Authorization": "Bearer \(signerToken)"
+        ], cookie: "")
+        guard let signed = signResult.jsonObject, (signed["ok"] as? Bool) != false,
+              let signedHeaders = signed["headers"] as? [String: Any] else {
+            throw ProviderError.api("汽水签名服务不可用")
+        }
+        for (key, value) in signedHeaders { if let value = value as? String { headers[key] = value } }
+        var finalURL = url
+        for key in ["ms_token", "a_bogus"] {
+            if let value = signed[key] as? String, !value.isEmpty {
+                finalURL += "&\(key)=\(ProviderHTTP.encode(value))"
+            }
+        }
+        let result = try await http.postJSON(finalURL, body: body, headers: headers, cookie: cookie)
+        guard let root = result.jsonObject else {
+            throw ProviderError.api("汽水返回不是 JSON（可能被风控）")
+        }
+        return root
     }
 
     private func string(_ value: Any?) -> String {

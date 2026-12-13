@@ -126,6 +126,9 @@ struct PlayableStream: Hashable, Sendable {
     var ext: String = ""
     var bitrate: Int = 0
     var quality: AudioQuality = .auto
+    var sampleRate: Int = 0
+    var bitDepth: Int = 0
+    var codec: String = ""
     /// 取流后才知道只是试听片段；聚合层据此继续换源。
     var preview: Bool = false
     var extra: [String: String] = [:]
@@ -141,11 +144,13 @@ struct SongSearchPage: Hashable, Sendable {
     var hasMore: Bool
 }
 
-struct ProviderAccount: Hashable, Sendable {
+struct ProviderAccount: Hashable, Codable, Sendable {
     var nickname: String = ""
     var avatar: String = ""
     var detail: String = ""
     var isVIP: Bool = false
+    /// 平台账号 ID；网易云个人歌单、收藏同步需要。
+    var uid: String = ""
 }
 
 struct QRLoginSession: Hashable, Sendable {
@@ -236,6 +241,32 @@ struct ListeningMode: Identifiable, Hashable, Codable, Sendable {
     var source: String
     var cover: String = ""
     var subtitle: String = ""
+    var group: String = ""
+    var extra: [String: String] = [:]
+
+    private enum CodingKeys: String, CodingKey { case id, name, source, cover, subtitle, group, extra }
+
+    init(id: String, name: String, source: String, cover: String = "", subtitle: String = "",
+         group: String = "", extra: [String: String] = [:]) {
+        self.id = id
+        self.name = name
+        self.source = source
+        self.cover = cover
+        self.subtitle = subtitle
+        self.group = group
+        self.extra = extra
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        source = try c.decode(String.self, forKey: .source)
+        cover = try c.decodeIfPresent(String.self, forKey: .cover) ?? ""
+        subtitle = try c.decodeIfPresent(String.self, forKey: .subtitle) ?? ""
+        group = try c.decodeIfPresent(String.self, forKey: .group) ?? ""
+        extra = try c.decodeIfPresent([String: String].self, forKey: .extra) ?? [:]
+    }
 }
 
 struct TopList: Identifiable, Hashable, Codable, Sendable {

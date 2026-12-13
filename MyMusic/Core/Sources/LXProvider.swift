@@ -11,7 +11,7 @@ final class LXProvider: MusicSourceProvider {
         id: "lx", name: "洛雪音源",
         search: true, download: true, lyrics: true, parseSong: true,
         loginRequired: false,
-        note: "洛雪兼容解析端点；搜索/歌词借用网易云，取流走 haitang 换源"
+        note: "洛雪 JS 自定义音源 + HTTP 解析端点；搜索/歌词借用网易云"
     )
 
     private let http = ProviderHTTP.shared
@@ -43,6 +43,11 @@ final class LXProvider: MusicSourceProvider {
     // MARK: - 取流
 
     func stream(cookie: String, song: Song, quality: AudioQuality) async throws -> PlayableStream {
+        // 优先用用户导入的洛雪 JS 脚本（JavaScriptCore 直接跑官方脚本），
+        // 脚本没配或都失败时再退回内置的 HTTP 解析端点。
+        if let js = await LXJSSourceStore.shared.resolve(song: song, quality: quality) {
+            return js
+        }
         let level = Self.level(for: quality)
         var lastError: Error?
         for platform in platforms(for: song) {

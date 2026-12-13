@@ -62,10 +62,13 @@ struct PlaylistsView: View {
         .task(id: model.sourceRevision) {
             model.loadRecommended()
             model.loadCategories()
+            model.loadListeningModes()
         }
         .onChange(of: model.sourceID) { _ in
             selectedCategory = nil
             categoryItems = []
+            model.listeningModes = []
+            model.loadListeningModes(force: true)
         }
     }
 
@@ -185,7 +188,7 @@ struct PlaylistsView: View {
                 ForEach(model.categories) { category in
                     Button {
                         selectedCategory = category.name
-                        loadCategory(category.name)
+                        loadCategory(category.name, group: category.group)
                     } label: {
                         Text(category.name)
                             .font(.system(size: 14, weight: .medium))
@@ -228,25 +231,88 @@ struct PlaylistsView: View {
     // MARK: - 听歌模式
 
     private var listeningContent: some View {
-        VStack(spacing: 0) {
-            EmptyStateView(
-                icon: "headphones",
-                title: "听歌模式还没有移植到 iOS",
-                message: "Android 版的私人漫游、心动模式和场景电台依赖登录态与推荐接口，iOS 版先保留入口。\n可以先「随便听听」，或直接打开任意榜单/歌单播放。"
-            )
-            PlayAllChip(title: "随便听听") { randomListen() }
-                .padding(.bottom, 20)
+        VStack(alignment: .leading, spacing: 18) {
+            if model.currentListeningProvider == nil {
+                EmptyStateView(
+                    icon: "headphones",
+                    title: "当前音源没有听歌模式",
+                    message: "上游的听歌模式来自咪咕、汽水与 QQ 电台。咪咕已接入，切换过去即可按场景直接起播。"
+                )
+                PlayAllChip(title: "切换到咪咕音乐") { model.selectSource("migu") }
+                    .padding(.horizontal, 20)
+            } else if model.listeningLoading {
+                LoadingRow()
+                    .padding(.horizontal, 20)
+            } else if let error = model.listeningError, model.listeningModes.isEmpty {
+                EmptyStateView(icon: "headphones", title: "没有拿到听歌模式", message: error)
+                HStack(spacing: 10) {
+                    PlayAllChip(title: "重试") { model.loadListeningModes(force: true) }
+                    if model.sourceID == "migu" {
+                        PlayAllChip(title: "登录咪咕") { model.push(.settingsSection(.sources)) }
+                    }
+                }
+                .padding(.horizontal, 20)
+            } else {
+                ForEach(groups, id: \.self) { group in
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(group)
+                            .font(.system(size: 18, weight: .semibold))
+                            .padding(.horizontal, 20)
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
+                                  spacing: 14) {
+                            ForEach(model.listeningModes.filter { $0.group == group }) { mode in
+                                Button { model.playListeningMode(mode) } label: {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        ZStack(alignment: .bottomTrailing) {
+                                            RemoteImage(url: mode.cover)
+                                                .frame(maxWidth: .infinity)
+                                                .frame(height: 106)
+                                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                            Image(systemName: "play.fill")
+                                                .font(.system(size: 13, weight: .bold))
+                                                .foregroundStyle(theme.palette.onPrimary)
+                                                .frame(width: 34, height: 34)
+                                                .background(Circle().fill(theme.palette.primary))
+                                                .padding(8)
+                                        }
+                                        Text(mode.name)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(theme.palette.onSurface)
+                                            .lineLimit(1)
+                                        Text(mode.subtitle.isEmpty ? "直接开播推荐流" : mode.subtitle)
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(theme.palette.onSurfaceVariant)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                }
+            }
         }
+    }
+
+    private var groups: [String] {
+        var order: [String] = []
+        for mode in model.listeningModes where !order.contains(mode.group) {
+            order.append(mode.group)
+        }
+        return order
     }
 
     // MARK: - 动作
 
-    private func loadCategory(_ name: String) {
+    private func loadCategory(_ name: String, group: String = "") {
         loadingCategory = true
         categoryItems = []
         Task { @MainActor in
             defer { loadingCategory = false }
-            categoryItems = await model.loadCategory(name)
+            categoryItems = await model.loadCategory(name, group: group)
             if categoryItems.isEmpty { model.showToast("这个分类暂时没有内容") }
         }
     }

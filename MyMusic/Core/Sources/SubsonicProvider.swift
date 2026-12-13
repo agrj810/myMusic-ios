@@ -17,13 +17,14 @@ final class SubsonicProvider: MusicSourceProvider {
     private let http = ProviderHTTP.shared
     private let defaults = UserDefaults.standard
 
+    private var profile: SubsonicServerProfile? { SubsonicConfig.activeProfile() }
     private var server: String {
-        (defaults.string(forKey: "myMusic.subsonic.server") ?? "")
+        (profile?.server ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
-    private var username: String { defaults.string(forKey: "myMusic.subsonic.username") ?? "" }
-    private var password: String { defaults.string(forKey: "myMusic.subsonic.password") ?? "" }
+    private var username: String { profile?.username ?? "" }
+    private var password: String { profile?.password ?? "" }
 
     var isConfigured: Bool { !server.isEmpty && !username.isEmpty }
 
@@ -129,6 +130,12 @@ final class SubsonicProvider: MusicSourceProvider {
         return (playlist["entry"] as? [[String: Any]] ?? []).compactMap(parseSong)
     }
 
+    /// Subsonic 没有“推荐”接口；服务器上的歌单就是用户可用的推荐内容。
+    func recommendedPlaylists(cookie: String) async throws -> [PlaylistItem] {
+        guard profile != nil else { return [] }
+        return try await userPlaylists(cookie: cookie, page: 1, limit: 30)
+    }
+
     func userPlaylists(cookie: String, page: Int, limit: Int) async throws -> [PlaylistItem] {
         let root = try await call("getPlaylists", [])
         let list = (root["playlists"] as? [String: Any])?["playlist"] as? [[String: Any]] ?? []
@@ -141,6 +148,29 @@ final class SubsonicProvider: MusicSourceProvider {
                 intro: string(item["comment"]), extra: ["playlist_id": id]
             )
         }
+    }
+
+    // MARK: - 平台收藏 / 播放上报
+
+    func collectTrack(cookie: String, song: Song) async throws -> String? {
+        let id = subsonicID(song)
+        guard !id.isEmpty else { throw ProviderError.unsupported("收藏（缺 Subsonic ID）") }
+        _ = try await call("star", [("id", id)])
+        return id
+    }
+
+    func uncollectTrack(cookie: String, song: Song) async throws -> String? {
+        let id = subsonicID(song)
+        guard !id.isEmpty else { throw ProviderError.unsupported("取消收藏（缺 Subsonic ID）") }
+        _ = try await call("unstar", [("id", id)])
+        return id
+    }
+
+    /// Subsonic `scrobble` 同时用于“正在播放”和“已播完”；由播放上报中心在结束时调用。
+    func scrobble(_ song: Song, completed: Bool) async throws {
+        let id = subsonicID(song)
+        guard !id.isEmpty else { return }
+        _ = try await call("scrobble", [("id", id), ("submission", completed ? "true" : "false")])
     }
 
     func parseSong(cookie: String, link: String) async throws -> Song {
@@ -198,6 +228,11 @@ final class SubsonicProvider: MusicSourceProvider {
             link: "",
             extra: ["subsonic_id": id]
         )
+    }
+
+    private func subsonicID(_ song: Song) -> String {
+        let raw = song.extra["subsonic_id"] ?? song.nativeID
+        return raw.isEmpty ? song.id.replacingOccurrences(of: "subsonic:", with: "") : raw
     }
 
     private func int(_ value: Any?) -> Int {

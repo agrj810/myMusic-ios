@@ -99,21 +99,17 @@
 - 扫描 `Documents/Music` 与 `Documents/Downloads`，扩展名白名单：mp3/m4a/aac/flac/wav/aiff/aif/caf/mp4。
 - ID3 标签用 `AVURLAsset.commonMetadata` 读 title/artist/album/artwork；封面转 JPEG 存到 Caches，列表用本地路径加载。
 - 同名 `.lrc` 直接作为歌词源，优先于在线歌词。
-- 下载走 `URLSession.download`，完成后把临时文件移到 `Documents/Downloads`，再重新读标签生成 `Song`。
+- 下载走 `URLSession.download`，完成后把临时文件移到 `Documents/Downloads`，再重新读标签生成 `Song`；`LocalLibrary.makeSong` 生成的本地歌曲会写入 `extra["originID"]`，用于反查平台原曲。
+- 1.6.0 的下载队列在 `LibraryStore`：`DownloadState` 记录排队/解析/下载/暂停/失败/取消/完成、进度与字节数；`NWPathMonitor` 只放行 Wi‑Fi/有线，蜂窝下新任务转 `.paused`，连回 Wi‑Fi 自动续传。最多 2 并发，解析阶段也计数；当前仍是前台 `URLSession`，没有后台会话与断点续传。
+- 本地导入走 `.fileImporter` + 安全作用域复制到 `Documents/Music`，重名追加短 UUID；导入后整目录重扫。没有做增量索引或音频指纹。
+- `LocalMatchStore` 把“本地歌曲 id → 平台 Song”存到 `Documents/local-matches.json`；`autoMatch` 用聚合搜索按歌名/歌手归一化打分，阈值 5，只接受可靠结果，不硬塞。匹配只改显示和同步引用，不改文件、不改标签。
 
 ## 6. 已知缺口与后续
 
-按优先级：
-
-1. **首次编译验证**：本仓库没有在 Xcode 里跑过。重点检查 SwiftUI 泛型闭包推断（`PageHeader`/`SettingsCard`/`SongRow` 的尾随闭包）、`@MainActor` 隔离警告、Asset Catalog 的 AppIcon 单尺寸条目。
-2. **多音源**：建议定义 `protocol MusicSource`（`charts` / `playlistDetail` / `search` / `lyrics` / `streamURL`），把 `NetEaseAPI` 改成其中一个实现；`SourceCatalog` 已经列出 UI 顺序。
-3. **登录与同步**：网易云登录涉及加密与 Cookie，暂不在本次范围；WebDAV/Gist 可以先做，和 Android 共用 JSON 结构。
-4. **无缝播放**：`AVQueuePlayer` 替换 `AVPlayer`，配合 `prefetchNextURL` 做预加载；注意 `AVPlayerItem` 复用与歌词切换时机。
-5. **逐字歌词**：网易云 `yrc` 是逐字时间轴，需要新的解析模型与动画层；现有 `LyricDoc` 只到行级。
-6. **iPad 分栏**：`RootView` 已有 `SideRail + 内容 + NowPlayingPane` 的 3 栏骨架，后续可把播放窗格做成可折叠 / 可拖拽宽度。
-
-## 7. 许可与边界
-
-- 本仓库沿用上游 **AGPL-3.0**；`LICENSE` 为上游原文。
-- 界面布局、文案与产品结构来自 myMusic；iOS 代码为本次移植新写。
-- Coda 仅作为 iOS 工程组织与系统集成的参考，没有复制其代码/资源。Coda 原仓库在 2026-12-07 因版权通知被清空；如需再参考，请先确认其授权状态。
+1. **编译验证**：1.6.0 已在 GitHub Actions run 48193613899 通过 Xcode 16.4 完整 archive；CI 先下载 `ci/source-url.txt` 的源码包覆盖仓库 checkout。此前修过 `MTAudioProcessingTap` C 回调签名、`SettingsDetailView` 的 `playReporter` 作用域、`fileImporter` 的 `[URL]` 返回值。
+2. **K 歌**：当前只做本地伴奏录制、take 管理与“演唱覆盖分”；音准评分需要伴奏分离与参考旋律，升降调、混响、TV 点歌未复刻。
+3. **歌词**：LRC/YRC/KRC 逐字已落地；网易云 weapi 的逐字 yrc 仍受匿名接口限制，KRC 解密已验证可解出逐字文本。
+4. **同步**：三后端读写、墓碑、三方时间戳、上传/合并/覆盖已落地；1 MB 只提示不拦截；歌单仍按名称匹配合并。
+5. **音频过渡**：AVPlayer 仍是单 item，交叉淡化/智能过渡属平台差异，未用双 AVPlayer 重写。
+6. **平台扩展**：酷我/QQ 播放上报、WebDAV 云端副本已做；网易云 eapi 上报、网易云盘/QQ 云盘上传、WidgetKit、Apple Watch、CarPlay entitlement 真机验证未做。
+7. **1.6.0 下载/本地匹配**：下载队列已有进度/取消/重试/仅 Wi‑Fi；后台 URLSession、断点续传、批量导出未做。本地匹配是“标签搜索近似匹配”，不是音频指纹识曲；手动换匹配只有取消/重新匹配，没有候选列表选择。

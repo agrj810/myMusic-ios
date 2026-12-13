@@ -4,6 +4,9 @@ options:
     iOS: "16.0"
   createIntermediateGroups: true
   bundleIdPrefix: com.github.mytv.music.ios
+packages:
+  CodaCore:
+    path: Vendor/CodaCore
 settings:
   base:
     SWIFT_VERSION: 5.0
@@ -33,10 +36,31 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""
         SUPPORTS_MACCATALYST: NO
-        CURRENT_PROJECT_VERSION: 5
-        MARKETING_VERSION: 1.4.0
+        CURRENT_PROJECT_VERSION: 32
+        MARKETING_VERSION: 1.7.15
     dependencies:
       - sdk: CarPlay.framework
+      - package: CodaCore
+        product: CodaCore
+      - target: MyMusicWidgetExtension
+        embed: true
     scheme:
       testTargets: []
       gatherCoverageData: false
+
+  MyMusicWidgetExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: MyMusicWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.github.mytv.music.ios.widget
+        PRODUCT_NAME: MyMusicWidgetExtension
+        INFOPLIST_FILE: MyMusicWidget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: MyMusicWidget/MyMusicWidget.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        CURRENT_PROJECT_VERSION: 32
+        MARKETING_VERSION: 1.7.15

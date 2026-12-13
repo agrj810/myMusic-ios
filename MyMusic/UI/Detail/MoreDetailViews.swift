@@ -84,12 +84,11 @@ struct AlbumDetailView: View {
                 } else if failed || songs.isEmpty {
                     EmptyStateView(icon: "rectangle.stack", title: "没有拿到专辑曲目", message: "该平台暂未提供这张专辑的曲目，或接口暂时不可用")
                 } else {
-                    VStack(spacing: 8) {
-                        ForEach(songs.indices, id: \.self) { index in
-                            SongRow(song: songs[index], index: index + 1) {
-                                model.play(songs, startAt: index)
-                            }
+                    ForEach(songs.indices, id: \.self) { index in
+                        SongRow(song: songs[index], index: index + 1) {
+                            model.play(songs, startAt: index)
                         }
+                        .padding(.vertical, 4)
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
@@ -191,12 +190,11 @@ struct ArtistDetailView: View {
                 } else if failed || songs.isEmpty {
                     EmptyStateView(icon: "person.crop.circle", title: "没有拿到歌手歌曲", message: "该平台暂未提供歌手曲目，或接口暂时不可用")
                 } else {
-                    VStack(spacing: 8) {
-                        ForEach(songs.indices, id: \.self) { index in
-                            SongRow(song: songs[index], index: index + 1) {
-                                model.play(songs, startAt: index)
-                            }
+                    ForEach(songs.indices, id: \.self) { index in
+                        SongRow(song: songs[index], index: index + 1) {
+                            model.play(songs, startAt: index)
                         }
+                        .padding(.vertical, 4)
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 4)

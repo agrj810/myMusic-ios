@@ -7,6 +7,7 @@ struct PlayerView: View {
     @Environment(\.appTheme) private var theme
     @State private var chrome = true
     @State private var showLyrics = false
+    @State private var showKaraoke = false
     @State private var seekDrag: Double?
     @State private var hideItem: DispatchWorkItem?
 
@@ -54,6 +55,7 @@ struct PlayerView: View {
             DragGesture(minimumDistance: 30)
                 .onEnded { value in
                     if value.translation.height > 96 { model.showPlayer = false }
+                    else if value.translation.height < -96 { showLyrics = true }
                 }
         )
         .task { scheduleHide() }
@@ -61,6 +63,11 @@ struct PlayerView: View {
         .onDisappear { hideItem?.cancel() }
         .fullScreenCover(isPresented: $showLyrics) {
             LyricsFullView()
+                .environmentObject(model)
+                .environment(\.appTheme, model.playerTheme)
+        }
+        .fullScreenCover(isPresented: $showKaraoke) {
+            KaraokeView()
                 .environmentObject(model)
                 .environment(\.appTheme, model.playerTheme)
         }
@@ -111,6 +118,21 @@ struct PlayerView: View {
                     model.library.download(song)
                     model.showToast("已开始下载")
                 } label: { Label("下载到本机", systemImage: "arrow.down.circle") }
+                Button {
+                    showKaraoke = true
+                } label: { Label("K 歌", systemImage: "mic.fill") }
+                Menu {
+                    ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { value in
+                        Button {
+                            player.setPlaybackRate(Float(value))
+                        } label: {
+                            Label(speedLabel(value),
+                                  systemImage: abs(Double(player.playbackRate) - value) < 0.001 ? "checkmark" : "speedometer")
+                        }
+                    }
+                } label: {
+                    Label("倍速 · \(player.playbackRateLabel)", systemImage: "speedometer")
+                }
                 Menu {
                     Button("关闭定时") { player.setSleepTimer(minutes: nil) }
                     Button("15 分钟") { player.setSleepTimer(minutes: 15) }
@@ -139,11 +161,32 @@ struct PlayerView: View {
 
     // MARK: - 封面
 
+    private func speedLabel(_ value: Double) -> String {
+        var text = String(format: "%.2f", value)
+        if text.hasSuffix("0") { text.removeLast() }
+        return text + "×"
+    }
+
     private func cover(song: Song, width: CGFloat) -> some View {
         RemoteImage(url: song.cover)
             .frame(width: width, height: width)
             .clipShape(CookieShape(petals: model.settings.coverPetals, amplitude: 0.068, rotation: .degrees(-8)))
             .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
+            .gesture(
+                DragGesture(minimumDistance: 24)
+                    .onEnded { value in
+                        if value.translation.width < -60 {
+                            player.next()
+                        } else if value.translation.width > 60 {
+                            player.previous()
+                        } else if value.translation.height < -60 {
+                            showLyrics = true
+                        } else if value.translation.height > 60 {
+                            model.showPlayer = false
+                        }
+                    }
+            )
+            .onLongPressGesture(minimumDuration: 0.5) { model.showQueue = true }
             .padding(.bottom, 26)
     }
 
@@ -160,6 +203,13 @@ struct PlayerView: View {
                 .foregroundStyle(theme.palette.accent)
                 .lineLimit(1)
                 .padding(.top, 3)
+            if !player.playbackFormat.isEmpty {
+                Text(player.playbackFormat)
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.45))
+                    .lineLimit(1)
+                    .padding(.top, 2)
+            }
 
             Button {
                 showLyrics = true
@@ -198,7 +248,7 @@ struct PlayerView: View {
 
     private func bottom(song: Song) -> some View {
         VStack(spacing: 16) {
-            progressBar
+            PlayerProgressBar(player: player, seekDrag: $seekDrag)
             if chrome {
                 HStack(spacing: 46) {
                     Button { player.previous() } label: {
@@ -271,7 +321,35 @@ struct PlayerView: View {
         }
     }
 
-    private var progressBar: some View {
+    // MARK: - Chrome
+
+    private func toggleChrome() {
+        withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() }
+        if chrome { scheduleHide() } else { hideItem?.cancel() }
+    }
+
+    private func scheduleHide() {
+        hideItem?.cancel()
+        guard player.isPlaying else {
+            chrome = true
+            return
+        }
+        let item = DispatchWorkItem {
+            withAnimation(.easeOut(duration: 0.4)) { chrome = false }
+        }
+        hideItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: item)
+    }
+}
+
+/// 进度条单独成视图：播放时 position 每 0.25s 变一次，如果直接在
+/// PlayerView.body 里读，整页（封面、模糊背景、按钮）都会跟着重算。
+private struct PlayerProgressBar: View {
+    @ObservedObject var player: AudioPlayer
+    @Binding var seekDrag: Double?
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
         VStack(spacing: 3) {
             GeometryReader { proxy in
                 let value = seekDrag.map { max(0, min(1, $0 / max(player.duration, 1))) } ?? player.progress
@@ -308,31 +386,11 @@ struct PlayerView: View {
         .padding(.horizontal, 30)
         .padding(.bottom, 4)
     }
-
-    // MARK: - Chrome
-
-    private func toggleChrome() {
-        withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() }
-        if chrome { scheduleHide() } else { hideItem?.cancel() }
-    }
-
-    private func scheduleHide() {
-        hideItem?.cancel()
-        guard player.isPlaying else {
-            chrome = true
-            return
-        }
-        let item = DispatchWorkItem {
-            withAnimation(.easeOut(duration: 0.4)) { chrome = false }
-        }
-        hideItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: item)
-    }
 }
 
 // MARK: - 全屏歌词
 
-struct LyricsFullView: View {
+struct LegacyLyricsFullView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -555,6 +613,20 @@ struct QueueSheet: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            Button {
+                                player.playNext(song)
+                            } label: { Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") }
+                            Button {
+                                player.moveInQueue(song, by: -1)
+                            } label: { Label("上移一位", systemImage: "arrow.up") }
+                            Button {
+                                player.moveInQueue(song, by: 1)
+                            } label: { Label("下移一位", systemImage: "arrow.down") }
+                            Button(role: .destructive) {
+                                player.removeFromQueue(song)
+                            } label: { Label("从队列移除", systemImage: "trash") }
+                        }
                     }
                 }
                 .padding(.horizontal, 12)

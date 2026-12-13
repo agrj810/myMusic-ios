@@ -25,6 +25,12 @@ struct SearchView: View {
     @State private var results: SearchResults?
     @State private var searching = false
     @State private var hasSearched = false
+    @State private var loadedTabs: Set<Tab> = []
+    @State private var loadingTabs: Set<Tab> = []
+    @State private var searchGeneration = UUID()
+    @State private var searchTask: Task<Void, Never>?
+    @State private var showVoiceSearch = false
+    @State private var showRecognition = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -50,6 +56,18 @@ struct SearchView: View {
         }
         .background(theme.palette.surface)
         .scrollDismissesKeyboard(.interactively)
+        .sheet(isPresented: $showVoiceSearch) {
+            VoiceSearchView { text in
+                keyword = text
+                submit()
+            }
+        }
+        .sheet(isPresented: $showRecognition) {
+            SongRecognitionView { text in
+                keyword = text
+                submit()
+            }
+        }
     }
 
     // MARK: - 搜索框
@@ -78,8 +96,13 @@ struct SearchView: View {
                 }
                 .buttonStyle(.plain)
             }
-            Button {
-                model.showToast("语音搜索在 iOS 版尚未接入")
+            Menu {
+                Button {
+                    showVoiceSearch = true
+                } label: { Label("语音搜索", systemImage: "mic.fill") }
+                Button {
+                    showRecognition = true
+                } label: { Label("听歌识曲", systemImage: "waveform.badge.magnifyingglass") }
             } label: {
                 Image(systemName: "waveform")
                     .font(.system(size: 17))
@@ -98,6 +121,7 @@ struct SearchView: View {
             ForEach(Tab.allCases) { entry in
                 Button {
                     tab = entry
+                    loadCollection(entry)
                 } label: {
                     Text(entry.rawValue)
                         .font(.system(size: 14, weight: .semibold))
@@ -201,7 +225,9 @@ struct SearchView: View {
                     .padding(.horizontal, 20)
                 }
             case .playlist:
-                if results.playlists.isEmpty {
+                if loadingTabs.contains(.playlist) && results.playlists.isEmpty {
+                    LoadingRow()
+                } else if results.playlists.isEmpty {
                     emptyResult
                 } else {
                     VStack(spacing: 8) {
@@ -212,7 +238,9 @@ struct SearchView: View {
                     .padding(.horizontal, 20)
                 }
             case .album:
-                if results.albums.isEmpty {
+                if loadingTabs.contains(.album) && results.albums.isEmpty {
+                    LoadingRow()
+                } else if results.albums.isEmpty {
                     emptyResult
                 } else {
                     VStack(spacing: 8) {
@@ -228,7 +256,9 @@ struct SearchView: View {
                     .padding(.horizontal, 20)
                 }
             case .artist:
-                if results.artists.isEmpty {
+                if loadingTabs.contains(.artist) && results.artists.isEmpty {
+                    LoadingRow()
+                } else if results.artists.isEmpty {
                     emptyResult
                 } else {
                     VStack(spacing: 8) {
@@ -297,12 +327,19 @@ struct SearchView: View {
 
         hasSearched = true
         searching = true
-        Task { @MainActor in
-            defer { searching = false }
+        loadedTabs = []
+        loadingTabs = []
+        let generation = UUID()
+        searchGeneration = generation
+        searchTask?.cancel()
+        searchTask = Task { @MainActor in
             let engine = AggregateSearchEngine(cookieProvider: { source in
                 model.cookie(for: source)
             })
-            let aggregated = await engine.search(keyword: trimmed, limit: 30)
+            // 首次只查单曲；歌单/专辑/歌手等用户切到对应 Tab 再查，
+            // 避免一次提交把 20 个音源的 4 类接口全部打一遍。
+            let aggregated = await engine.search(keyword: trimmed, limit: 30, includeCollections: false)
+            guard generation == searchGeneration else { return }
             var value = SearchResults()
             value.aggregatedSongs = aggregated.songs
             value.songs = aggregated.songs.map(\.song)
@@ -313,6 +350,40 @@ struct SearchView: View {
             value.searchedSources = aggregated.searchedSources
             value.failedSources = aggregated.failedSources
             results = value
+            searching = false
+        }
+    }
+
+    @MainActor
+    private func loadCollection(_ entry: Tab) {
+        guard entry != .song, hasSearched, let current = results else { return }
+        guard !loadedTabs.contains(entry), !loadingTabs.contains(entry) else { return }
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        loadingTabs.insert(entry)
+        let generation = searchGeneration
+        Task { @MainActor in
+            let engine = AggregateSearchEngine(cookieProvider: { source in
+                model.cookie(for: source)
+            })
+            switch entry {
+            case .song:
+                break
+            case .playlist:
+                let value = await engine.searchPlaylists(keyword: trimmed, limit: 30)
+                guard generation == searchGeneration else { loadingTabs.remove(entry); return }
+                results?.playlists = value
+            case .album:
+                let value = await engine.searchAlbums(keyword: trimmed, limit: 30)
+                guard generation == searchGeneration else { loadingTabs.remove(entry); return }
+                results?.albums = value
+            case .artist:
+                let value = await engine.searchArtists(keyword: trimmed, limit: 30)
+                guard generation == searchGeneration else { loadingTabs.remove(entry); return }
+                results?.artists = value
+            }
+            loadedTabs.insert(entry)
+            loadingTabs.remove(entry)
         }
     }
 

@@ -70,15 +70,20 @@ final class NetEaseAPI {
 
     // MARK: - 歌单
 
+    /// 旧的 `/api/playlist/detail` 现在会静默截断：无论歌单多少首，只回 10 条 tracks，
+    /// 连 trackCount 也一起变成 10。改用 `/api/v6/playlist/detail` 拿完整 trackIds
+    /// （tracks 仍只有前 10 首），再用 `/api/song/detail` 批量补齐缺失曲目并按原顺序还原。
     func playlistDetail(id rawID: String) async throws -> (item: PlaylistItem, songs: [Song]) {
         let numeric = rawID.replacingOccurrences(of: "netease:chart:", with: "")
             .replacingOccurrences(of: "netease:pl:", with: "")
             .replacingOccurrences(of: "netease:", with: "")
-        let data = try await json("https://music.163.com/api/playlist/detail?id=\(numeric)")
+        let data = try await json("https://music.163.com/api/v6/playlist/detail?id=\(numeric)&n=1000")
         if let code = data["code"] as? Int, code != 200 {
             throw MusicAPIError.api("歌单加载失败（\(code)）")
         }
-        guard let result = data["result"] as? [String: Any] else { throw MusicAPIError.empty }
+        guard let result = (data["playlist"] as? [String: Any]) ?? (data["result"] as? [String: Any]) else {
+            throw MusicAPIError.empty
+        }
         let creator = (result["creator"] as? [String: Any])?["nickname"] as? String ?? "网易云音乐"
         let item = PlaylistItem(
             id: "netease:pl:\(result["id"] as? Int ?? 0)",
@@ -90,8 +95,34 @@ final class NetEaseAPI {
             intro: result["description"] as? String ?? ""
         )
         let tracks = result["tracks"] as? [[String: Any]] ?? []
-        let songs = tracks.compactMap { parseSong($0) }
-        return (item, songs)
+        let head = tracks.compactMap { parseSong($0) }
+        let trackIDs: [Int] = (result["trackIds"] as? [[String: Any]] ?? []).compactMap { row in
+            if let value = row["id"] as? Int { return value }
+            if let text = row["id"] as? String { return Int(text) }
+            return nil
+        }
+        guard trackIDs.count > head.count else { return (item, head) }
+        let complete = await songs(ids: trackIDs)
+        return (item, complete.isEmpty ? head : complete)
+    }
+
+    /// 按给定顺序批量取歌曲详情；`/api/song/detail` 单次 id 过多会被截断，按 200 一批。
+    private func songs(ids: [Int]) async -> [Song] {
+        guard !ids.isEmpty else { return [] }
+        var byID: [Int: Song] = [:]
+        var index = 0
+        while index < ids.count {
+            let chunk = Array(ids[index..<min(index + 200, ids.count)])
+            index += 200
+            let list = chunk.map(String.init).joined(separator: ",")
+            let url = "https://music.163.com/api/song/detail?ids=%5B\(list)%5D"
+            guard let data = try? await json(url) else { continue }
+            for dict in data["songs"] as? [[String: Any]] ?? [] {
+                guard let song = parseSong(dict), let nativeID = Int(song.nativeID) else { continue }
+                byID[nativeID] = song
+            }
+        }
+        return ids.compactMap { byID[$0] }
     }
 
     // MARK: - 专辑
@@ -216,11 +247,16 @@ final class NetEaseAPI {
 
     func lyrics(for song: Song) async throws -> LyricDoc {
         let id = song.nativeID.isEmpty ? song.id.replacingOccurrences(of: "netease:", with: "") : song.nativeID
-        let data = try await json("https://music.163.com/api/song/lyric?id=\(id)&lv=-1&tv=-1&rv=-1")
+        // 带 Cookie 时接口会额外返回 yrc 逐字与 romalrc 罗马音；未登录时 yrc 为空，自动退回 LRC。
+        let data = try await json("https://music.163.com/api/song/lyric?id=\(id)&lv=-1&kv=-1&tv=-1&rv=-1&yv=-1")
         let lrc = ((data["lrc"] as? [String: Any])?["lyric"] as? String) ?? ""
+        let yrc = ((data["yrc"] as? [String: Any])?["lyric"] as? String) ?? ""
         let translated = ((data["tlyric"] as? [String: Any])?["lyric"] as? String)
-        guard !lrc.isEmpty else { throw MusicAPIError.empty }
-        return LRCParser.parse(original: lrc, translation: translated)
+        let romaji = ((data["romalrc"] as? [String: Any])?["lyric"] as? String)
+        let wordLevel = YRCConverter.convert(yrc)
+        let original = wordLevel.isEmpty ? lrc : wordLevel
+        guard !original.isEmpty else { throw MusicAPIError.empty }
+        return LRCParser.parse(original: original, translation: translated, romaji: romaji)
     }
 
     // MARK: - 播放地址

@@ -8,10 +8,20 @@ struct AddToPlaylistSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showNewPlaylist = false
     @State private var newName = ""
+    @State private var remotePlaylists: [PlaylistItem] = []
+    @State private var loadingRemote = false
 
     init(song: Song) { self.songs = [song] }
     init(songs: [Song]) { self.songs = songs }
     private var song: Song { songs.first ?? Song(id: "local:empty", name: "未命名歌曲") }
+    private var remoteSource: String { song.source }
+    private var remoteProvider: MusicSourceProvider? {
+        SourceRegistry.shared.provider(remoteSource)
+    }
+    private var supportsRemote: Bool {
+        guard !song.isLocal, let info = remoteProvider?.info else { return false }
+        return info.playlistWrite && info.userPlaylists && !model.cookie(for: remoteSource).isEmpty
+    }
 
     var body: some View {
         NavigationStack {
@@ -82,6 +92,48 @@ struct AddToPlaylistSheet: View {
                             .foregroundStyle(theme.palette.onSurfaceVariant)
                             .padding(.vertical, 20)
                     }
+
+                    if supportsRemote {
+                        Divider().padding(.vertical, 6)
+                        HStack {
+                            Text("\(SourceCatalog.name(remoteSource)) 歌单")
+                                .font(.system(size: 14, weight: .semibold))
+                            Spacer()
+                            if loadingRemote {
+                                ProgressView().controlSize(.small)
+                            }
+                        }
+                        if !loadingRemote && remotePlaylists.isEmpty {
+                            Text("登录后可读取平台歌单")
+                                .font(.system(size: 12))
+                                .foregroundStyle(theme.palette.onSurfaceVariant)
+                                .padding(.vertical, 8)
+                        }
+                        ForEach(remotePlaylists) { playlist in
+                            Button {
+                                Task { await addRemote(playlist) }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    RemoteImage(url: playlist.cover)
+                                        .frame(width: 40, height: 40)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(playlist.name).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                                        Text("\(playlist.trackCount) 首 · \(SourceCatalog.name(remoteSource))")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(theme.palette.onSurfaceVariant)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "plus.circle")
+                                        .foregroundStyle(theme.palette.primary)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
                 .padding(16)
             }
@@ -105,5 +157,28 @@ struct AddToPlaylistSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .task { await loadRemote() }
+    }
+
+    @MainActor
+    private func loadRemote() async {
+        guard supportsRemote, let provider = remoteProvider else { return }
+        loadingRemote = true
+        defer { loadingRemote = false }
+        remotePlaylists = (try? await provider.userPlaylists(cookie: model.cookie(for: remoteSource),
+                                                              page: 1, limit: 100)) ?? []
+    }
+
+    @MainActor
+    private func addRemote(_ playlist: PlaylistItem) async {
+        guard let provider = remoteProvider else { return }
+        do {
+            try await provider.addSong(cookie: model.cookie(for: remoteSource),
+                                       playlistID: playlist.id, song: song)
+            model.showToast("已加入「\(playlist.name)」")
+            dismiss()
+        } catch {
+            model.showToast("加入失败：\(error.localizedDescription)")
+        }
     }
 }

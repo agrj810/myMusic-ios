@@ -8,8 +8,9 @@ final class SpotifyProvider: MusicSourceProvider {
         search: true, download: false, lyrics: false, parseSong: true,
         searchPlaylist: true, playlistSongs: true, parsePlaylist: true,
         searchAlbum: true, searchArtist: true, albumSongs: true, parseAlbum: true,
+        userPlaylists: true, playlistWrite: true,
         loginRequired: true,
-        note: "需要 access token；官方 API 只返回 30 秒试听"
+        note: "需要 access token；官方 API 只返回 30 秒试听，收藏/歌单写入已接"
     )
 
     private let http = ProviderHTTP.shared
@@ -72,7 +73,8 @@ final class SpotifyProvider: MusicSourceProvider {
     }
 
     func playlistSongs(cookie: String, id: String) async throws -> [Song] {
-        let result = try await get("/playlists/\(id)/tracks", query: [
+        let playlistID = id.replacingOccurrences(of: "spotify:pl:", with: "")
+        let result = try await get("/playlists/\(playlistID)/tracks", query: [
             ("limit", "50"), ("offset", "0"), ("market", market)
         ], token: token(cookie))
         guard let items = result.jsonObject?["items"] as? [[String: Any]] else {
@@ -89,7 +91,8 @@ final class SpotifyProvider: MusicSourceProvider {
             throw ProviderError.api("不是有效的 Spotify 歌单链接")
         }
         let songs = try await playlistSongs(cookie: cookie, id: id)
-        let result = try await get("/playlists/\(id)", query: [("market", market)], token: token(cookie))
+        let playlistID = id.replacingOccurrences(of: "spotify:pl:", with: "")
+        let result = try await get("/playlists/\(playlistID)", query: [("market", market)], token: token(cookie))
         let root = result.jsonObject
         let playlist = PlaylistItem(
             id: id, source: "spotify", name: string(root?["name"]), cover: image(root),
@@ -172,6 +175,72 @@ final class SpotifyProvider: MusicSourceProvider {
         return items.compactMap(song)
     }
 
+    // MARK: - 账号收藏 / 歌单
+
+    func accountInfo(cookie: String) async throws -> ProviderAccount {
+        let result = try await get("/me", query: [], token: token(cookie))
+        guard let root = result.jsonObject else { throw ProviderError.empty }
+        let product = string(root["product"]).lowercased()
+        return ProviderAccount(
+            nickname: string(root["display_name"]).nonEmpty ?? "Spotify 用户",
+            avatar: image(root),
+            detail: product == "premium" ? "Premium" : "Free",
+            isVIP: product == "premium",
+            uid: string(root["id"])
+        )
+    }
+
+    func userPlaylists(cookie: String, page: Int, limit: Int) async throws -> [PlaylistItem] {
+        let safeLimit = min(50, max(1, limit))
+        let result = try await get("/me/playlists", query: [
+            ("limit", "\(safeLimit)"), ("offset", "\((max(1, page) - 1) * safeLimit)")
+        ], token: token(cookie))
+        guard let root = result.jsonObject, let items = root["items"] as? [[String: Any]] else { return [] }
+        return items.compactMap { item in
+            guard let raw = string(item["id"]).nonEmpty else { return nil }
+            return PlaylistItem(
+                id: "spotify:pl:\(raw)", source: "spotify", name: string(item["name"]),
+                cover: image(item), trackCount: int((item["tracks"] as? [String: Any])?["total"]),
+                creator: string((item["owner"] as? [String: Any])?["display_name"]),
+                link: string((item["external_urls"] as? [String: Any])?["spotify"]),
+                extra: ["spotify_id": raw]
+            )
+        }
+    }
+
+    func collectTrack(cookie: String, song: Song) async throws -> String? {
+        let id = song.extra["spotify_id"] ?? song.nativeID
+        guard !id.isEmpty else { throw ProviderError.unsupported("收藏（缺 Spotify ID）") }
+        _ = try await send("PUT", "/me/tracks", query: [("ids", id)], body: nil, token: token(cookie))
+        return id
+    }
+
+    func uncollectTrack(cookie: String, song: Song) async throws -> String? {
+        let id = song.extra["spotify_id"] ?? song.nativeID
+        guard !id.isEmpty else { throw ProviderError.unsupported("取消收藏（缺 Spotify ID）") }
+        _ = try await send("DELETE", "/me/tracks", query: [("ids", id)], body: nil, token: token(cookie))
+        return id
+    }
+
+    func playlistWritable(cookie: String, id: String) async throws -> Bool? {
+        id.hasPrefix("spotify:pl:")
+    }
+
+    func addSong(cookie: String, playlistID: String, song: Song) async throws {
+        let raw = playlistID.replacingOccurrences(of: "spotify:pl:", with: "")
+        let id = song.extra["spotify_id"] ?? song.nativeID
+        guard !raw.isEmpty, !id.isEmpty else { throw ProviderError.unsupported("歌单写入（缺 Spotify ID）") }
+        _ = try await send("POST", "/playlists/\(raw)/tracks", query: [], body: ["uris": ["spotify:track:\(id)"]], token: token(cookie))
+    }
+
+    func removeSong(cookie: String, playlistID: String, song: Song) async throws {
+        let raw = playlistID.replacingOccurrences(of: "spotify:pl:", with: "")
+        let id = song.extra["spotify_id"] ?? song.nativeID
+        guard !raw.isEmpty, !id.isEmpty else { throw ProviderError.unsupported("歌单移除（缺 Spotify ID）") }
+        _ = try await send("DELETE", "/playlists/\(raw)/tracks", query: [],
+                          body: ["tracks": [["uri": "spotify:track:\(id)"]]], token: token(cookie))
+    }
+
     // MARK: - 映射
 
     private func song(_ item: [String: Any]) -> Song? {
@@ -197,8 +266,33 @@ final class SpotifyProvider: MusicSourceProvider {
     private func token(_ cookie: String) throws -> String {
         let trimmed = cookie.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw ProviderError.loginRequired }
+        if trimmed.hasPrefix("{"),
+           let data = trimmed.data(using: .utf8),
+           let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           let access = root["access_token"] as? String, !access.isEmpty {
+            return access
+        }
         if trimmed.lowercased().hasPrefix("bearer ") { return String(trimmed.dropFirst(7)) }
         return trimmed
+    }
+
+    private func send(_ method: String, _ path: String, query: [(String, String)],
+                      body: Any?, token: String) async throws -> HTTPResult {
+        var url = api + path
+        if !query.isEmpty { url += "?" + ProviderHTTP.query(query) }
+        var payload: Data?
+        if let body {
+            payload = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])
+        }
+        var headers = ["Authorization": "Bearer \(token)", "Accept": "application/json"]
+        if payload != nil { headers["Content-Type"] = "application/json" }
+        let result = try await http.request(url, method: method, headers: headers, cookie: "", body: payload)
+        if result.status == 401 { throw ProviderError.loginRequired }
+        if result.status >= 400 {
+            let message = (result.jsonObject?["error"] as? [String: Any]).map { string($0["message"]) } ?? ""
+            throw ProviderError.api(message.isEmpty ? "Spotify 请求失败（\(result.status)）" : message)
+        }
+        return result
     }
 
     private func get(_ path: String, query: [(String, String)], token: String) async throws -> HTTPResult {

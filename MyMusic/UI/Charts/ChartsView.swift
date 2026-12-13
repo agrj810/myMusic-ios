@@ -17,7 +17,11 @@ struct ChartsView: View {
                 PageHeader(title: "榜单", subtitle: model.chartsUpdated) {
                     HStack(spacing: 2) {
                         CircleIconButton(icon: "checklist") {
-                            model.showToast("多选在 iOS 版尚未接入")
+                            if let chart = featured ?? model.charts.first {
+                                model.push(.chart(chart))
+                            } else {
+                                model.showToast("榜单还在加载")
+                            }
                         }
                         CircleIconButton(icon: "arrow.clockwise") {
                             model.refreshCharts()

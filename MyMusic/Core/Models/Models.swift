@@ -233,6 +233,8 @@ enum SourceCatalog {
         SourceDescriptor(id: "kugou", name: "酷狗音乐", available: true),
         SourceDescriptor(id: "kuwo", name: "酷我音乐", available: true),
         SourceDescriptor(id: "migu", name: "咪咕音乐", available: true),
+        SourceDescriptor(id: "soda", name: "汽水音乐", available: true),
+        SourceDescriptor(id: "bodian", name: "波点音乐", available: true),
         SourceDescriptor(id: "apple", name: "Apple Music", available: true),
         SourceDescriptor(id: "joox", name: "JOOX", available: true),
         SourceDescriptor(id: "qianqian", name: "千千音乐", available: true),
@@ -242,7 +244,6 @@ enum SourceCatalog {
         SourceDescriptor(id: "spotify", name: "Spotify", available: true),
         SourceDescriptor(id: "youtubemusic", name: "YouTube Music", available: true),
         SourceDescriptor(id: "mhub", name: "music.op.wiki", available: true),
-        SourceDescriptor(id: "soda", name: "汽水音乐", available: true),
         SourceDescriptor(id: "yunting", name: "云听", available: true),
         SourceDescriptor(id: "subsonic", name: "Subsonic", available: true, kind: "subsonic"),
         SourceDescriptor(id: "lx", name: "洛雪音源", available: true, kind: "lx"),
@@ -286,9 +287,21 @@ enum Route: Hashable {
 enum SettingsSection: String, Hashable, CaseIterable {
     case appearance = "外观"
     case player = "播放页"
+    case lyrics = "歌词"
     case playback = "播放与换源"
+    case equalizer = "均衡器"
     case sources = "音乐源"
+    case accounts = "平台账号"
+    case karaoke = "K 歌与麦克风"
+    case screens = "大屏与互控"
+    case accessibility = "无障碍"
+    case stats = "听歌统计"
     case storage = "存储"
     case sync = "音乐库同步"
+    case cloud = "云端副本"
+    case transfer = "歌单迁移"
+    case contract = "工程验收"
+    case privacy = "隐私与许可"
+    case logs = "运行日志"
     case about = "关于与更新"
 }

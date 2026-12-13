@@ -1,5 +1,12 @@
 import Foundation
 
+private func stringValue(_ value: Any?) -> String {
+    if let value = value as? String { return value }
+    if let value = value as? NSNumber { return value.stringValue }
+    return ""
+}
+
+
 /// music.op.wiki（MHub）聚合音源。
 ///
 /// 上游把它当作多平台兜底：服务端搜索后会按平台给出曲目，播放时逐首准备音频。
@@ -29,6 +36,8 @@ final class MHubProvider: MusicSourceProvider {
     private let lock = NSLock()
     private var platformCache: (Date, [Platform])?
     private var preparedCache: [String: Prepared] = [:]
+    /// 搜索接口被 429/400 后短暂熔断，避免用户换词时继续把请求打到限流里。
+    private var searchBlockedUntil: Date?
 
     private struct Platform: Sendable {
         let id: String
@@ -61,8 +70,16 @@ final class MHubProvider: MusicSourceProvider {
 
     func searchSongs(cookie: String, keyword: String, page: Int, limit: Int) async throws -> SongSearchPage {
         guard page == 1, !keyword.isEmpty else { return SongSearchPage(songs: [], page: page, hasMore: false) }
-        let platforms = await loadPlatforms()
-        let perPlatform = max(1, min(10, limit))
+        let allPlatforms = await loadPlatforms()
+        // MHub 只是兜底源，搜索时不再一次性扇出所有平台。
+        // 之前 6 个平台并发 + 每个平台一个请求，是 music.op.wiki 429 的主要来源。
+        let preferred = ["netease", "tencent", "kugou", "kuwo"]
+        var selected = preferred.compactMap { id in allPlatforms.first { $0.id == id } }
+        for value in allPlatforms where selected.count < 3 && !selected.contains(where: { $0.id == value.id }) {
+            selected.append(value)
+        }
+        let platforms = Array(selected.prefix(3))
+        let perPlatform = max(1, min(6, limit))
         let batches = await withTaskGroup(of: [Song].self) { group -> [[Song]] in
             for platform in platforms {
                 group.addTask { [weak self] in
@@ -104,8 +121,21 @@ final class MHubProvider: MusicSourceProvider {
     }
 
     func searchPlatformSongs(platform: String, keyword: String, limit: Int) async throws -> [Song] {
+        lock.lock()
+        let blocked = searchBlockedUntil.map { $0 > Date() } ?? false
+        lock.unlock()
+        if blocked { return [] }
         let url = "\(base)/api/v1/search?platform=\(ProviderHTTP.encode(platform))&q=\(ProviderHTTP.encode(keyword))&limit=\(limit)"
-        let result = try await http.get(url, headers: ["Accept": "application/json"])
+        let result: HTTPResult
+        do {
+            result = try await http.get(url, headers: ["Accept": "application/json"])
+        } catch let error as ProviderError {
+            if case .http(let code, _) = error, code == 400 || code == 429 {
+                lock.lock(); searchBlockedUntil = Date().addingTimeInterval(90); lock.unlock()
+                AppLog.shared.warning("搜索", "music.op.wiki 限流（HTTP \(code)），90 秒内不再请求")
+            }
+            throw error
+        }
         guard let array = result.jsonArray else { return [] }
         return array.compactMap { object in
             guard let native = object["id"] as? String, !native.isEmpty else { return nil }
@@ -247,51 +277,244 @@ final class MHubProvider: MusicSourceProvider {
         return LRCParser.parse(original: plain, translation: nil)
     }
 
-    func playlistSongs(cookie: String, id: String) async throws -> [Song] {
-        var value = id
-        if value.hasPrefix("mhub:") { value = String(value.dropFirst(5)) }
-        if value.hasPrefix("rec:") { value = String(value.dropFirst(4)) }
-        guard !value.isEmpty else { throw ProviderError.api("music.op.wiki 歌单 id 为空") }
-        let resolved = try await resolveCollection(url: value)
-        return resolved
-    }
+    // MARK: - 账号与个人歌单
 
-    private func stringValue(_ value: Any?) -> String {
-        if let value = value as? String { return value }
-        if let value = value as? NSNumber { return value.stringValue }
-        return ""
-    }
-
-    private func resolveCollection(url: String) async throws -> [Song] {
-        let request = "\(base)/api/v1/collections/resolve?platform=applemusic&url=\(ProviderHTTP.encode(url))"
-        let result = try await http.get(request, headers: ["Accept": "application/json"])
-        guard let root = result.jsonObject,
-              let items = root["items"] as? [[String: Any]] else {
-            throw ProviderError.api("music.op.wiki 歌单解析失败")
+    func passwordLogin(username: String, password: String) async throws -> String {
+        let body: [String: Any] = [
+            "username": username.trimmingCharacters(in: .whitespacesAndNewlines),
+            "password": password,
+            "device_id": UserDefaults.standard.string(forKey: "myMusic.mhub.device_id") ?? {
+                let value = UUID().uuidString
+                UserDefaults.standard.set(value, forKey: "myMusic.mhub.device_id")
+                return value
+            }(),
+            "device_name": "myMusic"
+        ]
+        let data = try JSONSerialization.data(withJSONObject: body)
+        let result: HTTPResult
+        do {
+            result = try await http.postJSON("\(base)/api/v1/auth/password/login",
+                                             body: String(data: data, encoding: .utf8) ?? "{}",
+                                             headers: clientHeaders)
+        } catch let error as ProviderError {
+            if case .http(401, _) = error { throw ProviderError.api("用户名或密码不正确") }
+            if case .http(429, _) = error { throw ProviderError.api("登录尝试过于频繁，请稍后再试") }
+            throw error
         }
-        let songs = items.compactMap { item -> Song? in
-            let sourceId = stringValue(item["id"])
-            guard !sourceId.isEmpty else { return nil }
-            let rawPlatform = stringValue(item["platform"])
-            let platform = rawPlatform.isEmpty ? "applemusic" : rawPlatform
-            let title = stringValue(item["song"])
-            let fallbackTitle = stringValue(item["title"])
-            let singer = stringValue(item["singer"])
-            let fallbackSinger = stringValue(item["artist"])
-            return Song(
-                id: "mhub:\(platform):\(sourceId)",
-                source: "mhub",
-                nativeID: sourceId,
-                name: title.isEmpty ? fallbackTitle : title,
-                artist: singer.isEmpty ? fallbackSinger : singer,
-                cover: stringValue(item["cover"]),
-                ext: "m4a",
-                link: songLink(platform: platform, id: sourceId),
-                extra: ["platform": platform]
+        let cookie = result.cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+        guard cookie.contains("mhub_session=") else { throw ProviderError.api("登录失败：服务端没有返回会话") }
+        return cookie
+    }
+
+    func accountInfo(cookie: String) async throws -> ProviderAccount {
+        guard !cookie.isEmpty else { throw ProviderError.loginRequired }
+        let result = try await http.get("\(base)/api/v1/auth/me", headers: clientHeaders, cookie: cookie)
+        guard let root = result.jsonObject,
+              let user = root["user"] as? [String: Any],
+              let name = user["username"] as? String, !name.isEmpty else {
+            throw ProviderError.loginRequired
+        }
+        return ProviderAccount(nickname: name, detail: "music.op.wiki")
+    }
+
+    func categories(cookie: String) async throws -> [PlaylistCategory] {
+        guard !cookie.isEmpty else { return [] }
+        return [PlaylistCategory(name: "我的歌单", source: "mhub", group: "music.op.wiki")]
+    }
+
+    func categoryPlaylists(cookie: String, id: String, page: Int, limit: Int) async throws -> [PlaylistItem] {
+        guard id == "我的歌单" else { return [] }
+        return try await userPlaylists(cookie: cookie, page: page, limit: limit)
+    }
+
+    func userPlaylists(cookie: String, page: Int, limit: Int) async throws -> [PlaylistItem] {
+        guard !cookie.isEmpty, page == 1 else { return [] }
+        let snapshot = try await librarySnapshot(cookie: cookie)
+        let items = snapshot?["playlists"] as? [[String: Any]] ?? []
+        return items.compactMap { object in
+            let rawID = stringValue(object["id"])
+            guard !rawID.isEmpty else { return nil }
+            let tracks = object["tracks"] as? [[String: Any]] ?? []
+            return PlaylistItem(
+                id: "mhub:pl:\(rawID)", source: "mhub",
+                name: stringValue(object["name"]), cover: stringValue(object["cover"]),
+                trackCount: tracks.count, creator: "music.op.wiki",
+                extra: ["library": "1"]
             )
         }
-        if songs.isEmpty { throw ProviderError.empty }
-        return songs
+    }
+
+    func playlistWritable(cookie: String, id: String) async throws -> Bool? {
+        guard !cookie.isEmpty else { return false }
+        let raw = id.replacingOccurrences(of: "mhub:pl:", with: "")
+        let snapshot = try await librarySnapshot(cookie: cookie)
+        let items = snapshot?["playlists"] as? [[String: Any]] ?? []
+        return items.contains { stringValue($0["id"]) == raw }
+    }
+
+    func addSong(cookie: String, playlistID: String, song: Song) async throws {
+        try await requireLogin(cookie)
+        try await postLibraryOps(cookie: cookie, ops: [[
+            "op": "append",
+            "id": playlistID.replacingOccurrences(of: "mhub:pl:", with: ""),
+            "tracks": [trackMeta(song)]
+        ]])
+    }
+
+    func removeSong(cookie: String, playlistID: String, song: Song) async throws {
+        try await requireLogin(cookie)
+        try await postLibraryOps(cookie: cookie, ops: [[
+            "op": "remove",
+            "id": playlistID.replacingOccurrences(of: "mhub:pl:", with: ""),
+            "key": trackKey(song)
+        ]])
+    }
+
+    func reorderPlaylist(cookie: String, playlistID: String, songIDs: [String]) async throws {
+        try await requireLogin(cookie)
+        guard songIDs.count >= 2 else { return }
+        let raw = playlistID.replacingOccurrences(of: "mhub:pl:", with: "")
+        var ops: [[String: Any]] = []
+        var previous: String?
+        for id in songIDs {
+            var op: [String: Any] = ["op": "move", "id": raw, "key": id]
+            if let previous { op["after"] = previous } else { op["after"] = NSNull() }
+            ops.append(op)
+            previous = id
+        }
+        try await postLibraryOps(cookie: cookie, ops: ops)
+    }
+
+    func playlistSongs(cookie: String, id: String) async throws -> [Song] {
+        var value = id
+        if value.hasPrefix("mhub:pl:") {
+            let raw = String(value.dropFirst("mhub:pl:".count))
+            guard let snapshot = try await librarySnapshot(cookie: cookie),
+                  let items = snapshot["playlists"] as? [[String: Any]],
+                  let playlist = items.first(where: { stringValue($0["id"]) == raw }),
+                  let tracks = playlist["tracks"] as? [[String: Any]] else {
+                throw ProviderError.empty
+            }
+            return tracks.compactMap { track in
+                let sourceID = stringValue(track["source_id"])
+                guard !sourceID.isEmpty else { return nil }
+                let platform = stringValue(track["platform"]).isEmpty ? "applemusic" : stringValue(track["platform"])
+                return Song(id: "mhub:\(platform):\(sourceID)", source: "mhub", nativeID: sourceID,
+                            name: stringValue(track["title"]), artist: stringValue(track["artist"]),
+                            cover: stringValue(track["cover"]), ext: "m4a",
+                            link: songLink(platform: platform, id: sourceID),
+                            extra: ["platform": platform])
+            }
+        }
+        if value.hasPrefix("mhub:rec:") { value = String(value.dropFirst("mhub:rec:".count)) }
+        let collection = try await resolveCollection(link: value, album: false)
+        return collection.songs
+    }
+
+    func parsePlaylist(cookie: String, link: String) async throws -> CollectionResult {
+        try await resolveCollection(link: link, album: false)
+    }
+
+    func parseAlbum(cookie: String, link: String) async throws -> CollectionResult {
+        try await resolveCollection(link: link, album: true)
+    }
+
+    func albumSongs(cookie: String, id: String) async throws -> [Song] {
+        try await resolveCollection(link: id.replacingOccurrences(of: "mhub:al:", with: ""), album: true).songs
+    }
+
+    func albumDetail(cookie: String, id: String) async throws -> AlbumDetail {
+        let result = try await resolveCollection(link: id.replacingOccurrences(of: "mhub:al:", with: ""), album: true)
+        let summary = AlbumSummary(id: "mhub:al:\(id)", name: result.playlist?.name ?? "music.op.wiki 专辑",
+                                   source: "mhub", cover: result.playlist?.cover ?? "",
+                                   artist: result.songs.first?.artist ?? "",
+                                   trackCount: result.songs.count)
+        return AlbumDetail(summary: summary, songs: result.songs)
+    }
+
+    private func librarySnapshot(cookie: String) async throws -> [String: Any]? {
+        guard !cookie.isEmpty else { return nil }
+        do {
+            let result = try await http.get("\(base)/api/v1/sync/library/json", headers: clientHeaders, cookie: cookie)
+            return result.jsonObject
+        } catch let error as ProviderError {
+            if case .http(401, _) = error { throw ProviderError.loginRequired }
+            if case .http(403, _) = error { throw ProviderError.loginRequired }
+            throw error
+        }
+    }
+
+    private func postLibraryOps(cookie: String, ops: [[String: Any]]) async throws {
+        guard !ops.isEmpty else { return }
+        for chunk in stride(from: 0, to: ops.count, by: 400).map({ Array(ops[$0..<min($0+400, ops.count)]) }) {
+            let body: [String: Any] = ["ops": chunk]
+            let data = try JSONSerialization.data(withJSONObject: body)
+            let result = try await http.postJSON("\(base)/api/v1/sync/library/json",
+                                                 body: String(data: data, encoding: .utf8) ?? "{}",
+                                                 headers: clientHeaders, cookie: cookie)
+            guard (200..<300).contains(result.status) else {
+                throw ProviderError.api("修改 music.op.wiki 歌单失败（HTTP \(result.status)）")
+            }
+        }
+    }
+
+    private func resolveCollection(link: String, album: Bool) async throws -> CollectionResult {
+        let value = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        let platform: String
+        let target: String
+        if value.contains("::") {
+            let parts = value.components(separatedBy: "::")
+            platform = parts.first ?? "applemusic"
+            target = parts.dropFirst().joined(separator: "::")
+        } else {
+            platform = Self.detectLink(value).0
+            target = value
+        }
+        let request = "\(base)/api/v1/collections/resolve?platform=\(ProviderHTTP.encode(platform))&url=\(ProviderHTTP.encode(target))"
+        let result = try await http.get(request, headers: ["Accept": "application/json"])
+        guard let root = result.jsonObject else { throw ProviderError.api("music.op.wiki 合集解析失败") }
+        let items = root["items"] as? [[String: Any]] ?? []
+        let songs = items.compactMap { item -> Song? in
+            let sourceID = stringValue(item["id"])
+            guard !sourceID.isEmpty else { return nil }
+            let rawPlatform = stringValue(item["platform"])
+            let itemPlatform = rawPlatform.isEmpty ? platform : rawPlatform
+            return Song(id: "mhub:\(itemPlatform):\(sourceID)", source: "mhub", nativeID: sourceID,
+                        name: stringValue(item["song"]).isEmpty ? stringValue(item["title"]) : stringValue(item["song"]),
+                        artist: stringValue(item["singer"]).isEmpty ? stringValue(item["artist"]) : stringValue(item["singer"]),
+                        cover: stringValue(item["cover"]), ext: "m4a",
+                        link: songLink(platform: itemPlatform, id: sourceID),
+                        extra: ["platform": itemPlatform])
+        }
+        guard !songs.isEmpty else { throw ProviderError.empty }
+        let playlist = PlaylistItem(id: "mhub:\(album ? "al" : "rec"):\(platform)::\(target)",
+                                    source: "mhub", name: stringValue(root["title"]).isEmpty ?
+                                        (album ? "music.op.wiki 专辑" : "music.op.wiki 歌单") : stringValue(root["title"]),
+                                    cover: songs.first?.cover ?? "", trackCount: songs.count,
+                                    creator: "music.op.wiki", link: target,
+                                    extra: ["platform": platform])
+        return CollectionResult(kind: album ? .album : .playlist, playlist: playlist, songs: songs)
+    }
+
+    private func trackMeta(_ song: Song) -> [String: Any] {
+        [
+            "platform": song.extra["platform"] ?? "applemusic",
+            "source_id": song.nativeID.isEmpty ? song.id : song.nativeID,
+            "title": song.name, "artist": song.artist, "cover": song.cover
+        ]
+    }
+
+    private func trackKey(_ song: Song) -> String {
+        let platform = song.extra["platform"] ?? "applemusic"
+        return "\(platform.lowercased()):\(song.nativeID.isEmpty ? song.id : song.nativeID)"
+    }
+
+    private func requireLogin(_ cookie: String) throws {
+        guard !cookie.isEmpty else { throw ProviderError.loginRequired }
+    }
+
+    private var clientHeaders: [String: String] {
+        ["Accept": "application/json", "x-mhub-client": "mymusic"]
     }
 
     func recommendedPlaylists(cookie: String) async throws -> [PlaylistItem] {
@@ -348,12 +571,42 @@ final class MHubProvider: MusicSourceProvider {
     func parseSong(cookie: String, link: String) async throws -> Song {
         let value = link.trimmingCharacters(in: .whitespacesAndNewlines)
         if let id = Self.youTubeID(value) {
-            return Song(id: "mhub:youtubemusic:\(id)", source: "mhub", nativeID: id, name: "",
-                        ext: "m4a", link: "https://music.youtube.com/watch?v=\(id)",
+            var title = ""
+            var artist = ""
+            var cover = ""
+            let watchURL = "https://music.youtube.com/watch?v=\(id)"
+            if let url = URL(string: "https://www.youtube.com/oembed?format=json&url=\(ProviderHTTP.encode(watchURL))"),
+               let result = try? await http.get(url.absoluteString, headers: ["Accept": "application/json"]),
+               let root = result.jsonObject {
+                title = root["title"] as? String ?? ""
+                artist = (root["author_name"] as? String ?? "").replacingOccurrences(of: " - Topic", with: "")
+                cover = root["thumbnail_url"] as? String ?? ""
+            }
+            return Song(id: "mhub:youtubemusic:\(id)", source: "mhub", nativeID: id,
+                        name: title.isEmpty ? "YouTube Music 曲目" : title, artist: artist,
+                        cover: cover, ext: "m4a", link: "https://music.youtube.com/watch?v=\(id)",
                         extra: ["platform": "youtubemusic"])
         }
         if let id = Self.appleID(value) {
-            return Song(id: "mhub:applemusic:\(id)", source: "mhub", nativeID: id, name: "",
+            var title = ""
+            var artist = ""
+            var album = ""
+            var cover = ""
+            var duration = 0
+            if let result = try? await http.get("https://itunes.apple.com/lookup?id=\(ProviderHTTP.encode(id))&entity=song",
+                                                headers: ["Accept": "application/json"]),
+               let root = result.jsonObject,
+               let items = root["results"] as? [[String: Any]],
+               let item = items.first {
+                title = item["trackName"] as? String ?? ""
+                artist = item["artistName"] as? String ?? ""
+                album = item["collectionName"] as? String ?? ""
+                cover = item["artworkUrl100"] as? String ?? ""
+                duration = item["trackTimeMillis"] as? Int ?? 0
+            }
+            return Song(id: "mhub:applemusic:\(id)", source: "mhub", nativeID: id,
+                        name: title.isEmpty ? "Apple Music 曲目" : title, artist: artist,
+                        album: album, cover: cover, durationMS: duration,
                         ext: "m4a", link: value, extra: ["platform": "applemusic"])
         }
         throw ProviderError.badURL
@@ -410,6 +663,16 @@ final class MHubProvider: MusicSourceProvider {
         }
         if value.allSatisfy(\.isNumber), !value.isEmpty { return value }
         return nil
+    }
+
+    private static func detectLink(_ value: String) -> (String, String) {
+        if let id = appleID(value) { return ("applemusic", id) }
+        if let id = youTubeID(value) { return ("youtubemusic", id) }
+        let lowered = value.lowercased()
+        if lowered.contains("music.163.com") { return ("netease", value) }
+        if lowered.contains("y.qq.com") || lowered.contains("qq.com/n/ryqq") { return ("tencent", value) }
+        if lowered.contains("bilibili.com") { return ("bilibili", value) }
+        return ("applemusic", value)
     }
 
     private static func youTubeID(_ value: String) -> String? {

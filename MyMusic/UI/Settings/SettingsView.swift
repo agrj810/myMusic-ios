@@ -14,6 +14,7 @@ struct SettingsEntry: Identifiable {
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
+    @ObservedObject private var playReporter = PlayReportCenter.shared
 
     private var availableCount: Int {
         SourceCatalog.all.filter { $0.available }.count
@@ -25,11 +26,23 @@ struct SettingsView: View {
         [
             SettingsEntry(section: .appearance, icon: "paintpalette", title: "外观", subtitle: "\(model.settings.colorSource.rawValue) · 柔和 · \(model.settings.appearance.rawValue)"),
             SettingsEntry(section: .player, icon: "play.circle", title: "播放页", subtitle: "封面 \(model.settings.coverPetals) 瓣 · 背景动态"),
+            SettingsEntry(section: .lyrics, icon: "quote.bubble", title: "歌词", subtitle: "\(LyricSettingsStore.shared.value.style.rawValue) · 逐字 · 繁简与副歌词"),
             SettingsEntry(section: .playback, icon: "arrow.left.arrow.right", title: "播放与换源", subtitle: "多音源 · 自动换源与试听标记"),
-            SettingsEntry(section: .sources, icon: "music.note.list", title: "音乐源", subtitle: "\(availableCount) 个可用 · 18 个已登记"),
+            SettingsEntry(section: .equalizer, icon: "waveform", title: "均衡器", subtitle: "五段频带 · 预设与自定义"),
+            SettingsEntry(section: .sources, icon: "music.note.list", title: "音乐源", subtitle: "\(availableCount) 个可用 · \(SourceCatalog.all.count) 个已登记"),
+            SettingsEntry(section: .accounts, icon: "person.2.circle", title: "平台账号", subtitle: "登录状态、资料与退出"),
+            SettingsEntry(section: .karaoke, icon: "music.mic", title: "K 歌与麦克风", subtitle: "声部 · 增益 · 混响 · 输出路由"),
+            SettingsEntry(section: .screens, icon: "rectangle.on.rectangle", title: "大屏与互控", subtitle: "房间码、播放互控与文件传输"),
+            SettingsEntry(section: .accessibility, icon: "accessibility", title: "无障碍", subtitle: "动态字体、对比度、VoiceOver 与动效"),
+            SettingsEntry(section: .stats, icon: "chart.bar.xaxis", title: "听歌统计", subtitle: "累计时长、近 7 天与最常听"),
             SettingsEntry(section: .storage, icon: "internaldrive", title: "存储", subtitle: "封面缓存与本地文件"),
-            SettingsEntry(section: .sync, icon: "icloud.and.arrow.up", title: "音乐库同步", subtitle: syncConfigured ? "WebDAV · 已配置" : "WebDAV · 未配置"),
-            SettingsEntry(section: .about, icon: "info.circle", title: "关于与更新", subtitle: "myMusic iOS · 1.4.0"),
+            SettingsEntry(section: .sync, icon: "icloud.and.arrow.up", title: "音乐库同步", subtitle: syncConfigured ? "WebDAV / Gist / Gitee · 已配置" : "WebDAV / Gist / Gitee · 未配置"),
+            SettingsEntry(section: .cloud, icon: "externaldrive.badge.icloud", title: "云端副本", subtitle: "本机下载 · WebDAV 上传"),
+            SettingsEntry(section: .transfer, icon: "arrow.up.arrow.down", title: "歌单迁移", subtitle: "导入 / 导出 JSON、M3U"),
+            SettingsEntry(section: .contract, icon: "checkmark.seal", title: "工程验收", subtitle: "Provider 契约检查与走查记录"),
+            SettingsEntry(section: .privacy, icon: "lock.shield", title: "隐私与许可", subtitle: "权限、数据位置与第三方组件"),
+            SettingsEntry(section: .logs, icon: "doc.text.magnifyingglass", title: "运行日志", subtitle: "运行事件、接口失败与崩溃线索"),
+            SettingsEntry(section: .about, icon: "info.circle", title: "关于与更新", subtitle: "myMusic iOS · 1.7.0"),
         ]
     }
 
@@ -112,6 +125,7 @@ struct SettingsDetailView: View {
     let section: SettingsSection
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
+    @ObservedObject private var playReporter = PlayReportCenter.shared
     @State private var playbackCacheSize = "计算中…"
 
     var body: some View {
@@ -154,10 +168,22 @@ struct SettingsDetailView: View {
         switch section {
         case .appearance: return "配色、深浅色与动效"
         case .player: return "播放页的外观与行为"
+        case .lyrics: return "逐字、翻译、罗马音与 11 套歌词动画"
         case .playback: return "音源选择、换源与播放顺序"
+        case .equalizer: return "五段频带、预设与自定义曲线"
         case .sources: return "查看每个平台的移植状态"
+        case .accounts: return "平台登录、资料、会员与退出"
+        case .karaoke: return "对唱声部、麦克风增益、混响与输出路由"
+        case .screens: return "Stage Manager、同网互控与二维码房间"
+        case .accessibility: return "动态字体、增强对比度与 VoiceOver"
+        case .stats: return "本机累计播放时长、近 7 天与最常听"
         case .storage: return "缓存、搜索记录与本地文件"
         case .sync: return "换设备不丢歌单与喜欢"
+        case .cloud: return "把本机下载上传到 WebDAV"
+        case .transfer: return "导入导出歌单与喜欢"
+        case .contract: return "注册表、能力依赖与固定链接用例"
+        case .privacy: return "权限、数据位置与第三方许可"
+        case .logs: return "记录接口失败、播放异常与启动信息，可复制或导出"
         case .about: return "版本信息与上游项目"
         }
     }
@@ -167,10 +193,22 @@ struct SettingsDetailView: View {
         switch section {
         case .appearance: appearance
         case .player: playerSettings
+        case .lyrics: LyricSettingsView(embedded: true)
         case .playback: playbackSettings
+        case .equalizer: EqualizerSettingsView()
         case .sources: sourcesSettings
+        case .accounts: AccountsView(embedded: true)
+        case .karaoke: KaraokeSettingsView(embedded: true)
+        case .screens: CompanionView(embedded: true)
+        case .accessibility: AccessibilitySettingsView(embedded: true)
+        case .stats: ListeningStatsView()
         case .storage: storageSettings
         case .sync: SyncSettingsView()
+        case .cloud: CloudUploadView()
+        case .transfer: TransferSettingsView()
+        case .contract: ContractTestsView()
+        case .privacy: PrivacySettingsView()
+        case .logs: AppLogView()
         case .about: about
         }
     }
@@ -224,7 +262,7 @@ struct SettingsDetailView: View {
                 InfoRow(title: "后台播放", value: "已开启")
                 InfoRow(title: "歌词预览", value: "两行，点按进入全屏歌词")
             }
-            Text("逐字歌词、歌词动画、分享卡片与 SuperLyric / 词幕互通在 iOS 版尚未移植。")
+            Text("逐字歌词、11 套歌词动画、分享卡片与歌词设置已接入；SuperLyric / 词幕互通属于 Android 生态，iOS 版按平台差异不做。")
                 .font(.system(size: 12))
                 .foregroundStyle(theme.palette.onSurfaceVariant)
                 .padding(.horizontal, 4)
@@ -232,6 +270,12 @@ struct SettingsDetailView: View {
     }
 
     // MARK: 播放与换源
+
+    private func speedLabel(_ value: Double) -> String {
+        var text = String(format: "%.2f", value)
+        if text.hasSuffix("0") { text.removeLast() }
+        return text + "×"
+    }
 
     private var playbackSettings: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -255,6 +299,59 @@ struct SettingsDetailView: View {
                           isOn: Binding(get: { model.autoSwitchSource },
                                         set: { model.autoSwitchSource = $0 }))
             }
+            SettingsCard(title: "播放上报") {
+                ToggleRow(title: "上报播放记录",
+                          subtitle: "酷我埋点、QQ 信标、酷狗 CSCC 与 Subsonic scrobble；网易云需 eapi 与登录，暂未上报",
+                          isOn: Binding(get: { playReporter.enabled }, set: { playReporter.enabled = $0 }))
+                if let message = playReporter.lastMessage {
+                    Text(message).font(.system(size: 11)).foregroundStyle(theme.palette.primary)
+                }
+            }
+            SettingsCard(title: "播放速度") {
+                HStack {
+                    Text("倍速").font(.system(size: 14))
+                    Spacer()
+                    Picker("播放速度", selection: Binding(
+                        get: { Double(model.player.playbackRate) },
+                        set: { model.player.setPlaybackRate(Float($0)) }
+                    )) {
+                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { value in
+                            Text(speedLabel(value)).tag(value)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+                Text("变速保持音高；锁屏与耳机控制沿用当前倍速。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.palette.onSurfaceVariant)
+            }
+            SettingsCard(title: "响度") {
+                ToggleRow(title: "平台响度均衡",
+                          subtitle: "按网易云/酷狗/QQ/千千返回的增益元数据自动调整音量，不重新采样",
+                          isOn: Binding(get: { model.player.volumeNormalizationEnabled },
+                                        set: { model.player.volumeNormalizationEnabled = $0 }))
+                InfoRow(title: "当前增益",
+                        value: String(format: "%+.1f dB", model.player.normalizationGainDB))
+                ToggleRow(title: "智能过渡",
+                          subtitle: "歌曲结束前淡出，下一首淡入",
+                          isOn: Binding(get: { model.player.crossfadeEnabled },
+                                        set: { model.player.crossfadeEnabled = $0 }))
+                if model.player.crossfadeEnabled {
+                    HStack {
+                        Text("过渡时长").font(.system(size: 14))
+                        Spacer()
+                        Picker("过渡时长", selection: Binding(
+                            get: { Int(model.player.crossfadeDuration) },
+                            set: { model.player.crossfadeDuration = Double($0) }
+                        )) {
+                            ForEach([2, 3, 4, 6, 8, 10, 12], id: \.self) { value in
+                                Text("\(value) 秒").tag(value)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                }
+            }
             SettingsCard(title: "播放顺序") {
                 ForEach(AudioPlayer.RepeatMode.allCases) { mode in
                     OptionRow(title: mode.label, subtitle: "", selected: model.player.repeatMode == mode) {
@@ -262,7 +359,7 @@ struct SettingsDetailView: View {
                     }
                 }
             }
-            Text("Android 版的自动换源、智能过渡、K 歌、均衡器依赖 ExoPlayer / Media3 的能力，iOS 侧需要单独用 AVAudioEngine 实现，暂未包含在本次移植里。")
+            Text("自动换源、淡出淡入智能过渡、后台断点续传已接入；K 歌支持伴奏录制、覆盖分、离线音高跟踪与混响处理，伴奏分离与升降调未做；均衡器使用 MTAudioProcessingTap 做五段 EQ，真机兼容性待验证。")
                 .font(.system(size: 12))
                 .foregroundStyle(theme.palette.onSurfaceVariant)
                 .lineSpacing(3)
@@ -291,6 +388,32 @@ struct SettingsDetailView: View {
                         }
                         Spacer()
                         Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(theme.palette.onSurfaceVariant)
+                    }
+                    .foregroundStyle(theme.palette.onSurface)
+                }
+                .buttonStyle(.plain)
+            }
+            SettingsCard(title: "洛雪自定义音源") {
+                NavigationLink {
+                    LxSourceView()
+                        .environmentObject(model)
+                        .environment(\.appTheme, theme)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "point.3.connected.trianglepath.dotted")
+                            .font(.system(size: 15, weight: .semibold))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("添加 / 排序解析源").font(.system(size: 15, weight: .medium))
+                            Text(LxScriptStore.shared.hasEnabledScripts
+                                 ? "已启用 \(LxScriptStore.shared.enabledScripts.count) 个解析源，顺序即换源顺序"
+                                 : "还没有可用的解析源，点进去添加自建地址")
+                                .font(.system(size: 11))
+                                .foregroundStyle(theme.palette.onSurfaceVariant)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(theme.palette.onSurfaceVariant)
                     }
                     .foregroundStyle(theme.palette.onSurface)
@@ -400,6 +523,7 @@ struct SettingsDetailView: View {
                 InfoRow(title: "下载目录", value: "Documents/Downloads")
                 InfoRow(title: "本地歌曲", value: "\(LocalLibrary.scan().count) 首")
             }
+            DownloadManagerView(library: model.library)
             Text("App 的 Documents 已通过 Info.plist 的 UIFileSharingEnabled 暴露给「文件」App，可以直接拖入音频与 .lrc。")
                 .font(.system(size: 12))
                 .foregroundStyle(theme.palette.onSurfaceVariant)
@@ -425,10 +549,11 @@ struct SettingsDetailView: View {
             .frame(maxWidth: .infinity)
 
             SettingsCard(title: "版本") {
-                InfoRow(title: "版本号", value: "1.4.0 (5)")
                 InfoRow(title: "对应上游", value: "mytv-android/myMusic 1.1")
                 InfoRow(title: "参考项目", value: "Wow-CaiCai/Coda（iOS 16+ SwiftUI 客户端）")
             }
+
+            UpdateCard()
 
             SettingsCard(title: "链接") {
                 LinkRow(title: "上游项目 myMusic", url: "https://github.com/mytv-android/myMusic")
@@ -442,6 +567,7 @@ struct SettingsDetailView: View {
                 .lineSpacing(3)
                 .padding(.horizontal, 4)
         }
+        .task { UpdateChecker.shared.checkIfNeeded() }
     }
 }
 
@@ -589,5 +715,257 @@ struct LinkRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 9)
         }
+    }
+}
+
+/// 设置 › 运行日志。展示最近的运行事件，支持刷新、复制和系统分享导出。
+struct AppLogView: View {
+    @Environment(\.appTheme) private var theme
+    @State private var entries: [AppLog.Entry] = []
+    @State private var filter: AppLog.Level?
+    @State private var copied = false
+    @State private var showClearConfirm = false
+
+    private var filtered: [AppLog.Entry] {
+        guard let filter else { return entries }
+        return entries.filter { $0.level == filter }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SettingsCard(title: "日志状态") {
+                HStack(spacing: 10) {
+                    Label("\(AppLog.shared.count()) 条", systemImage: "doc.text")
+                        .font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    Button {
+                        refresh()
+                    } label: {
+                        Label("刷新", systemImage: "arrow.clockwise")
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .buttonStyle(.bordered)
+                }
+                Text("记录最近 2500 条运行事件，单文件超过 1 MB 自动轮转。日志不包含 Cookie、Token、密码，也不会上传。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.palette.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            SettingsCard(title: "操作") {
+                HStack(spacing: 8) {
+                    Button {
+                        UIPasteboard.general.string = AppLog.shared.exportText()
+                        copied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { copied = false }
+                    } label: {
+                        Label(copied ? "已复制" : "复制全部", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    }
+                    .buttonStyle(.bordered)
+
+                    if let url = AppLog.shared.exportURL() {
+                        ShareLink(item: url) {
+                            Label("导出文件", systemImage: "square.and.arrow.up")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+
+                    Button(role: .destructive) {
+                        showClearConfirm = true
+                    } label: {
+                        Label("清空", systemImage: "trash")
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+
+            HStack(spacing: 8) {
+                levelButton(nil, title: "全部")
+                ForEach(AppLog.Level.allCases, id: \.self) { level in
+                    levelButton(level, title: level.rawValue)
+                }
+                Spacer()
+            }
+
+            if filtered.isEmpty {
+                EmptyStateView(icon: "doc.text", title: "暂时没有日志",
+                               message: "使用应用一段时间后再回来刷新；接口失败、播放异常会记录在这里")
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(filtered.reversed()) { entry in
+                        logRow(entry)
+                    }
+                }
+            }
+        }
+        .onAppear { refresh() }
+        .confirmationDialog("清空运行日志？", isPresented: $showClearConfirm, titleVisibility: .visible) {
+            Button("清空", role: .destructive) {
+                AppLog.shared.clear()
+                refresh()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("清空后无法恢复；已导出的文件不受影响。")
+        }
+    }
+
+    private func refresh() {
+        entries = AppLog.shared.recent(limit: 800)
+    }
+
+    private func levelButton(_ level: AppLog.Level?, title: String) -> some View {
+        Button {
+            filter = level
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(filter == level ? theme.palette.onPrimary : theme.palette.onSurfaceVariant)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(
+                    Capsule().fill(filter == level ? theme.palette.primary : theme.palette.surfaceContainerLow)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func logRow(_ entry: AppLog.Entry) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Circle()
+                .fill(color(for: entry.level))
+                .frame(width: 7, height: 7)
+                .padding(.top, 5)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(timeText(entry.date))
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(theme.palette.onSurfaceVariant)
+                    Text(entry.category)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.palette.primary)
+                }
+                Text(entry.message)
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.palette.onSurface)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(theme.palette.surfaceContainerLow, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func color(for level: AppLog.Level) -> Color {
+        switch level {
+        case .info: return theme.palette.primary
+        case .warning: return .orange
+        case .error: return .red
+        }
+    }
+
+    private func timeText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MM-dd HH:mm:ss"
+        return formatter.string(from: date)
+    }
+}
+
+// MARK: - 听歌统计
+
+struct ListeningStatsView: View {
+    @Environment(\.appTheme) private var theme
+    @ObservedObject private var stats = ListeningStatsStore.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SettingsCard(title: "总览") {
+                InfoRow(title: "累计播放", value: durationText(stats.totalSeconds))
+                InfoRow(title: "今天", value: durationText(stats.todaySeconds))
+                InfoRow(title: "近 7 天", value: durationText(stats.last7DaysSeconds))
+                InfoRow(title: "会话数", value: "\(stats.sessions.count) 次")
+            }
+
+            SettingsCard(title: "最常听") {
+                if stats.topSongs.isEmpty {
+                    InfoRow(title: "状态", value: "播放几首歌后开始统计")
+                } else {
+                    ForEach(stats.topSongs) { item in
+                        HStack(spacing: 10) {
+                            RemoteImage(url: item.cover)
+                                .frame(width: 38, height: 38)
+                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                                Text(item.artist).font(.system(size: 10))
+                                    .foregroundStyle(theme.palette.onSurfaceVariant).lineLimit(1)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(durationText(item.seconds)).font(.system(size: 11, weight: .semibold))
+                                Text("\(item.count) 次").font(.system(size: 9))
+                                    .foregroundStyle(theme.palette.onSurfaceVariant)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+
+            SettingsCard(title: "最近播放") {
+                if stats.recentSessions.isEmpty {
+                    InfoRow(title: "状态", value: "还没有播放记录")
+                } else {
+                    ForEach(stats.recentSessions) { session in
+                        HStack(spacing: 10) {
+                            RemoteImage(url: session.cover)
+                                .frame(width: 34, height: 34)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(session.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                                Text(session.artist).font(.system(size: 9))
+                                    .foregroundStyle(theme.palette.onSurfaceVariant).lineLimit(1)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(durationText(session.seconds)).font(.system(size: 10))
+                                Text(session.completed ? "播完" : "未播完").font(.system(size: 9))
+                                    .foregroundStyle(session.completed ? theme.palette.primary : theme.palette.onSurfaceVariant)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+
+            Button(role: .destructive) {
+                stats.clear()
+            } label: {
+                Text("清空听歌统计")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+            .buttonStyle(.bordered)
+
+            Text("统计只保存在本机，按实际播放时长累计；暂停、拖动进度不会补记，清空不影响喜欢、歌单和最近播放。")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.palette.onSurfaceVariant)
+                .padding(.horizontal, 4)
+        }
+    }
+
+    private func durationText(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds.rounded()))
+        if total >= 3600 {
+            return "\(total / 3600) 小时 \((total % 3600) / 60) 分"
+        }
+        if total >= 60 {
+            return "\(total / 60) 分 \(total % 60) 秒"
+        }
+        return "\(total) 秒"
     }
 }

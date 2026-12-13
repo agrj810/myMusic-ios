@@ -53,6 +53,8 @@ struct AppTheme {
     var isDark: Bool
     /// 播放页固定深色、并用更鲜艳的取色。
     var vivid: Bool = false
+    /// 系统“增强对比度”时提高前景/背景差。
+    var contrast: Bool = false
 
     struct HSB {
         var h: CGFloat
@@ -79,7 +81,7 @@ struct AppTheme {
 
     var palette: M3Palette {
         let dark = isDark
-        return M3Palette(
+        let base = M3Palette(
             primary: dark ? tone(0.80, chroma: 0.42) : tone(0.38, chroma: 0.62),
             onPrimary: dark ? tone(0.12, chroma: 0.16) : Color(hex: 0xFFFFFF),
             primaryContainer: dark ? tone(0.30, chroma: 0.34) : tone(0.88, chroma: 0.30),
@@ -102,6 +104,15 @@ struct AppTheme {
             errorContainer: dark ? Color(hex: 0x93000A) : Color(hex: 0xFFDAD6),
             accent: dark ? tone(0.82, chroma: 0.50) : tone(0.42, chroma: 0.60)
         )
+        guard contrast else { return base }
+        var high = base
+        high.onSurface = dark ? Color(hex: 0xFFFFFF) : Color(hex: 0x050505)
+        high.onSurfaceVariant = dark ? tone(0.88, chroma: 0.04) : tone(0.24, chroma: 0.08)
+        high.surface = dark ? Color(hex: 0x050505) : Color(hex: 0xFFFFFF)
+        high.surfaceContainerLow = dark ? Color(hex: 0x111111) : Color(hex: 0xF7F7F7)
+        high.outline = dark ? Color(hex: 0xD0D0D0) : Color(hex: 0x3A3A3A)
+        high.outlineVariant = dark ? Color(hex: 0x9A9A9A) : Color(hex: 0x6A6A6A)
+        return high
     }
 }
 

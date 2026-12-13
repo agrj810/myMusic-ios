@@ -8,5 +8,9 @@
 	     "Entitlement com.apple.developer.carplay-audio not found and could not be included in profile"。 -->
 	<key>com.apple.developer.carplay-audio</key>
 	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.github.mytv.music.ios</string>
+	</array>
 </dict>
 </plist>

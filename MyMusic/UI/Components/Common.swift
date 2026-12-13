@@ -124,6 +124,7 @@ struct CircleIconButton: View {
     let icon: String
     var size: CGFloat = 40
     var tint: Color? = nil
+    var accessibilityLabel: String? = nil
     var action: () -> Void
     @Environment(\.appTheme) private var theme
 
@@ -136,6 +137,7 @@ struct CircleIconButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel ?? icon.replacingOccurrences(of: ".fill", with: ""))
     }
 }
 
@@ -157,6 +159,7 @@ struct PrimaryPlayButton: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(isPlaying ? "暂停" : "播放")
     }
 }
 
@@ -173,6 +176,8 @@ struct SongRow: View {
     var onTap: () -> Void
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
+    @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 16
+    @ScaledMetric(relativeTo: .subheadline) private var subtitleSize: CGFloat = 13
     @State private var showComments = false
 
     private var isCurrent: Bool { model.player.current?.id == song.id }
@@ -199,7 +204,7 @@ struct SongRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(song.name)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: titleSize, weight: .semibold))
                         .foregroundStyle(theme.palette.onSurface)
                         .lineLimit(1)
                     if song.access == .vip {
@@ -299,10 +304,24 @@ struct SongRow: View {
             } label: { Label("查看评论", systemImage: "bubble.left.and.bubble.right") }
         }
         if !song.isLocal {
-            Button {
-                model.library.download(song)
-                model.showToast("已开始下载")
-            } label: { Label("下载到本机", systemImage: "arrow.down.circle") }
+            if let state = model.library.downloadState(for: song) {
+                if state.isActive {
+                    Button(role: .destructive) {
+                        model.library.cancelDownload(song)
+                        model.showToast("已取消下载")
+                    } label: { Label("取消下载", systemImage: "xmark.circle") }
+                } else if state.canRetry {
+                    Button {
+                        model.library.retryDownload(song)
+                        model.showToast("已重新加入下载队列")
+                    } label: { Label("重试下载（\(state.status.label)）", systemImage: "arrow.clockwise.circle") }
+                }
+            } else if !model.library.isDownloaded(song) {
+                Button {
+                    model.library.download(song)
+                    model.showToast("已加入下载队列")
+                } label: { Label("下载到本机", systemImage: "arrow.down.circle") }
+            }
         }
         if let path = song.localPath, path.contains("/Downloads/") {
             Button(role: .destructive) {
@@ -431,5 +450,40 @@ struct LoadingRow: View {
         }
         .padding(.vertical, 22)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// 自建歌单的四格拼贴封面；没有封面时回退到音符。
+struct PlaylistCollageView: View {
+    let covers: [String]
+    var size: CGFloat = 52
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(theme.palette.secondaryContainer)
+            if covers.isEmpty {
+                Image(systemName: "music.note.list")
+                    .font(.system(size: size * 0.34, weight: .semibold))
+                    .foregroundStyle(theme.palette.onSecondaryContainer)
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 1), GridItem(.flexible(), spacing: 1)],
+                          spacing: 1) {
+                    ForEach(Array(covers.prefix(4).enumerated()), id: \.offset) { _, cover in
+                        RemoteImage(url: cover)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    if covers.count < 4 {
+                        ForEach(covers.count..<4, id: \.self) { _ in
+                            Rectangle().fill(theme.palette.secondaryContainer)
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipped()
     }
 }

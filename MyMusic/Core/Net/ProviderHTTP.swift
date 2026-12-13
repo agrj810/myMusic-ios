@@ -67,18 +67,37 @@ final class ProviderHTTP {
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         if !cookie.isEmpty { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
 
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw ProviderError.empty }
+        let started = CFAbsoluteTimeGetCurrent()
+        let context = "\(method) \(target.host ?? "") \(target.path)"
+        let network: (Data, URLResponse)
+        do {
+            network = try await session.data(for: request)
+        } catch {
+            // 搜索换词、页面切走时 URLSession 会返回 -999 cancelled；这是正常取消，
+            // 不应污染用户导出的运行日志。
+            if (error as? URLError)?.code != .cancelled {
+                AppLog.shared.error("网络", "\(context) 请求失败：\(AppLog.describe(error))")
+            }
+            throw error
+        }
+        let data = network.0
+        let response = network.1
+        guard let http = response as? HTTPURLResponse else {
+            AppLog.shared.error("网络", "\(context) 没有收到 HTTP 响应")
+            throw ProviderError.empty
+        }
+        let elapsed = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
         var headerMap: [String: String] = [:]
         for (key, value) in http.allHeaderFields {
             headerMap[String(describing: key).lowercased()] = String(describing: value)
         }
         var cookies: [String: String] = [:]
         if let setCookies = headerMap["set-cookie"] {
-            cookies = Self.parseSetCookie(setCookies)
+            cookies = Self.parseSetCookie(setCookies, for: target)
         }
         let result = HTTPResult(status: http.statusCode, data: data, headers: headerMap, cookies: cookies)
         if !(200..<300).contains(http.statusCode) {
+            AppLog.shared.warning("网络", "\(context) → \(http.statusCode)，\(elapsed)ms")
             let message = result.jsonObject?["message"] as? String
                 ?? result.jsonObject?["error"] as? String
                 ?? String(result.text.prefix(180))
@@ -86,6 +105,9 @@ final class ProviderHTTP {
                 throw ProviderError.loginRequired
             }
             throw ProviderError.http(http.statusCode, message)
+        }
+        if elapsed > 8_000 {
+            AppLog.shared.warning("网络", "\(context) 响应较慢：\(elapsed)ms")
         }
         return result
     }
@@ -115,8 +137,17 @@ final class ProviderHTTP {
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 
-    static func parseSetCookie(_ value: String) -> [String: String] {
+    static func parseSetCookie(_ value: String, for url: URL) -> [String: String] {
+        // 登录接口一次会下发多条 Set-Cookie，且 Expires 里带逗号。
+        // 手写 split(",") 会把过期时间截断，网易云 803 时甚至丢掉 MUSIC_U。
+        let parsed = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": value], for: url)
         var map: [String: String] = [:]
+        for cookie in parsed where !cookie.name.isEmpty && !cookie.value.isEmpty {
+            map[cookie.name] = cookie.value
+        }
+        guard map.isEmpty else { return map }
+
+        // 个别服务端会返回不太规范的 Set-Cookie，保留原来的宽松解析兜底。
         for part in value.split(separator: ",") {
             let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let eq = trimmed.firstIndex(of: "=") else { continue }

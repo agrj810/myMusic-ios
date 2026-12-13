@@ -7,8 +7,9 @@ final class KuwoProvider: MusicSourceProvider {
     let info = ProviderInfo(
         id: "kuwo", name: "酷我音乐",
         search: true, download: true, lyrics: true, parseSong: true,
-        searchPlaylist: true, playlistSongs: true, parsePlaylist: true,
+        searchPlaylist: true, recommendedPlaylists: true, playlistSongs: true, parsePlaylist: true,
         searchAlbum: true, searchArtist: true, albumSongs: true, parseAlbum: true,
+        playlistCategories: true, topLists: true, topListSongs: true, hotSongs: true,
         loginRequired: false, note: "公开接口；登录态可从 Cookie 读取 uid/token"
     )
 
@@ -175,6 +176,71 @@ final class KuwoProvider: MusicSourceProvider {
                         durationMS: int(item["duration"]) * 1000,
                         albumID: string(item["albumid"]), link: "https://www.kuwo.cn/play_detail/\(rid)",
                         extra: ["rid": rid])
+        }
+    }
+
+    func recommendedPlaylists(cookie: String) async throws -> [PlaylistItem] {
+        try await categoryPlaylists(cookie: cookie, id: "", page: 1, limit: 30)
+    }
+
+    func categories(cookie: String) async throws -> [PlaylistCategory] {
+        let url = "http://wapi.kuwo.cn/api/pc/classify/playlist/getTagList?" + query([
+            ("cmd", "rcm_keyword_playlist"), ("user", "0"), ("prod", "kwplayer_pc_9.1.1.2"),
+            ("vipver", "9.1.1.2"), ("source", "kwplayer_pc_9.1.1.2"), ("appUid", "38668888")
+        ])
+        let result = try await http.get(url, headers: kuwoHeaders(), cookie: cookie)
+        guard let root = result.jsonObject, int(root["code"]) == 200,
+              let groups = root["data"] as? [[String: Any]] else {
+            throw ProviderError.api("酷我歌单分类接口异常")
+        }
+        var values: [PlaylistCategory] = []
+        for group in groups {
+            let groupName = clean(string(group["name"]))
+            for item in group["data"] as? [[String: Any]] ?? [] {
+                let id = string(item["id"]).trimmingCharacters(in: .whitespaces)
+                let name = clean(string(item["name"]))
+                let digest = string(item["digest"]).trimmingCharacters(in: .whitespaces)
+                guard !id.isEmpty, !name.isEmpty, digest.isEmpty || digest == "10000" else { continue }
+                values.append(PlaylistCategory(name: name, source: "kuwo", group: id))
+            }
+        }
+        if values.isEmpty { throw ProviderError.empty }
+        return values
+    }
+
+    func categoryPlaylists(cookie: String, id: String, page: Int, limit: Int) async throws -> [PlaylistItem] {
+        let categoryID = id.trimmingCharacters(in: .whitespaces)
+        var params: [(String, String)] = [
+            ("prod", "kwplayer_pc_9.1.1.2"), ("vipver", "9.1.1.2"),
+            ("source", "kwplayer_pc_9.1.1.2"), ("appUid", "38668888"),
+            ("pn", String(max(1, page))), ("rn", String(min(50, max(1, limit))))
+        ]
+        let endpoint: String
+        if categoryID.isEmpty {
+            endpoint = "getRcmPlayList"
+            params.append(("order", "hot"))
+        } else {
+            endpoint = "getTagPlayList"
+            params.append(("id", categoryID))
+        }
+        let url = "http://wapi.kuwo.cn/api/pc/classify/playlist/\(endpoint)?" + query(params)
+        let result = try await http.get(url, headers: kuwoHeaders(), cookie: cookie)
+        guard let root = result.jsonObject, int(root["code"]) == 200,
+              let data = root["data"] as? [String: Any],
+              let rows = data["data"] as? [[String: Any]] else {
+            throw ProviderError.api("酷我分类歌单接口异常")
+        }
+        return rows.compactMap { item in
+            let id = string(item["id"]).isEmpty ? string(item["DC_TARGETID"]) : string(item["id"])
+            let name = clean(string(item["name"]))
+            guard !id.isEmpty, !name.isEmpty else { return nil }
+            let count = [int(item["songnum"]), int(item["total"]), int(item["count"]), int(item["musicnum"])].max() ?? 0
+            return PlaylistItem(id: "kuwo:\(id)", source: "kuwo", name: name,
+                                cover: normalizeImage(string(item["img"])),
+                                trackCount: count, playCount: int(item["listencnt"]),
+                                creator: clean(string(item["uname"])),
+                                intro: clean(string(item["desc"]).isEmpty ? string(item["info"]) : string(item["desc"])),
+                                link: "https://www.kuwo.cn/playlist_detail/\(id)")
         }
     }
 
@@ -385,5 +451,88 @@ final class KuwoProvider: MusicSourceProvider {
             throw ProviderError.api("酷我返回不是有效 JSON：\(normalized.prefix(120))")
         }
         return object
+    }
+}
+
+// MARK: - 榜单 / 账号（上游 kuwo 的轻量补齐）
+
+extension KuwoProvider {
+    func accountInfo(cookie: String) async throws -> ProviderAccount {
+        let jar = cookieParts(cookie)
+        guard let uid = ["uid", "userid", "user_id"].compactMap({ jar[$0] }).first(where: { !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else {
+            throw ProviderError.notLoggedIn
+        }
+        let token = jar["token"] ?? jar["usertoken"] ?? jar["kw_token"] ?? ""
+        let url = "https://bd-api.kuwo.cn/api/ucenter/users/pub/\(uid)?fromUid=\(uid)&uid=\(uid)&token=\(ProviderHTTP.encode(token))"
+        let headers = ["channel": "appstore", "plat": "ip", "net": "wifi", "brand": "iPhone13,2",
+                       "api-ver": "application/json", "svrver": "11", "ver": "3.5.2",
+                       "devid": jar["devid"] ?? UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
+                       "qimei36": jar["qimei36"] ?? UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()]
+        let result = try await http.get(url, headers: headers, cookie: cookie)
+        guard let root = result.jsonObject, int(root["code"]) == 200,
+              let data = root["data"] as? [String: Any],
+              let user = data["userInfo"] as? [String: Any],
+              let nickname = user["nickname"] as? String, !nickname.isEmpty else {
+            throw ProviderError.notLoggedIn
+        }
+        let vip = (data["payInfo"] as? [String: Any]).map { int($0["isVip"]) == 1 } ?? false
+        return ProviderAccount(nickname: nickname, avatar: normalizeImage(string(user["headImg"])),
+                               detail: vip ? "VIP会员" : "", isVIP: vip)
+    }
+
+    func topLists(cookie: String) async throws -> [TopList] {
+        [
+            TopList(id: "16", name: "热门单曲", source: "kuwo", cover: "", updateFrequency: "每日更新"),
+            TopList(id: "17", name: "新歌榜", source: "kuwo", cover: "", updateFrequency: "每日更新"),
+            TopList(id: "18", name: "飙升榜", source: "kuwo", cover: "", updateFrequency: "每日更新"),
+            TopList(id: "19", name: "原创榜", source: "kuwo", cover: "", updateFrequency: "每周更新")
+        ]
+    }
+
+    func topListSongs(cookie: String, id: String) async throws -> [Song] {
+        try await fetchTopListSongs(cookie: cookie, id: id, limit: 100)
+    }
+
+    func hotSongs(cookie: String, limit: Int) async throws -> [Song] {
+        try await fetchTopListSongs(cookie: cookie, id: "16", limit: min(50, max(1, limit)))
+    }
+
+    private func fetchTopListSongs(cookie: String, id: String, limit: Int) async throws -> [Song] {
+        guard !id.isEmpty, id.allSatisfy(\.isNumber) else { throw ProviderError.badURL }
+        let pageSize = min(300, max(1, limit))
+        let url = "http://kbangserver.kuwo.cn/ksong.s?" + query([
+            ("from", "pc"), ("fmt", "json"), ("pn", "0"), ("rn", String(pageSize)),
+            ("type", "bang"), ("data", "content"), ("id", id),
+            ("show_copyright_off", "1"), ("pcmp4", "1")
+        ])
+        let result = try await http.get(url, headers: ["Referer": "http://www.kuwo.cn/rankList"],
+                                        cookie: cookie)
+        guard let root = result.jsonObject, let list = root["musiclist"] as? [[String: Any]] else {
+            throw ProviderError.api("酷我榜单返回格式异常")
+        }
+        let songs = list.prefix(limit).compactMap { item -> Song? in
+            let rid = string(item["id"]).replacingOccurrences(of: "MUSIC_", with: "")
+            let name = clean(string(item["name"]))
+            guard !rid.isEmpty, !name.isEmpty else { return nil }
+            var duration = int(item["songDuration"])
+            if duration <= 0 { duration = int(item["duration"]) }
+            return Song(id: rid, source: "kuwo", nativeID: rid, name: name,
+                        artist: clean(string(item["artist"])), album: clean(string(item["album"])),
+                        cover: normalizeImage(string(item["pic"])), durationMS: duration,
+                        link: "http://www.kuwo.cn/play_detail/\(rid)",
+                        extra: ["rid": rid, "toplist_id": id])
+        }
+        guard !songs.isEmpty else { throw ProviderError.api("酷我榜单没有可播放歌曲") }
+        return songs
+    }
+
+    private func cookieParts(_ cookie: String) -> [String: String] {
+        var jar: [String: String] = [:]
+        for part in cookie.split(separator: ";") {
+            let pieces = part.split(separator: "=", maxSplits: 1)
+            guard pieces.count == 2 else { continue }
+            jar[pieces[0].trimmingCharacters(in: .whitespaces)] = pieces[1].trimmingCharacters(in: .whitespaces)
+        }
+        return jar
     }
 }

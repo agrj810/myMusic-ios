@@ -45,15 +45,23 @@ struct AggregatedSearchResult: Sendable {
 final class AggregateSearchEngine {
     private let registry: SourceRegistry
     private let cookieProvider: ((String) -> String)?
+    /// 同一关键词 25 秒内复用结果。播放失败自动换源时，一首歌可能连续触发
+    /// 好几次同名搜索；没有缓存会把 music.op.wiki / B 站打成 429/412。
+    private var cache: [String: (Date, AggregatedSearchResult)] = [:]
+    private let cacheTTL: TimeInterval = 25
 
     init(registry: SourceRegistry? = nil, cookieProvider: ((String) -> String)? = nil) {
         self.registry = registry ?? .shared
         self.cookieProvider = cookieProvider
     }
 
-    func search(keyword: String, limit: Int = 20) async -> AggregatedSearchResult {
+    func search(keyword: String, limit: Int = 20, includeCollections: Bool = true) async -> AggregatedSearchResult {
         guard !keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return AggregatedSearchResult()
+        }
+        let cacheKey = "\(keyword)|\(limit)|\(includeCollections)"
+        if let entry = cache[cacheKey], Date().timeIntervalSince(entry.0) < cacheTTL {
+            return entry.1
         }
         let providers = await MainActor.run {
             registry.enabledProviders().filter { $0.info.search && !($0 is UnavailableProvider) }
@@ -63,7 +71,8 @@ final class AggregateSearchEngine {
         let cookieFor: @Sendable (String) -> String = { [cookieProvider] source in
             cookieProvider?(source) ?? ""
         }
-        let batches = await withTaskGroup(of: (String, Result<[Song], Error>).self) { group in
+        typealias SearchBatch = (name: String, result: Result<[Song], Error>)
+        let batches = await withTaskGroup(of: SearchBatch.self) { group in
             for provider in providers {
                 group.addTask {
                     let cookie = cookieFor(provider.info.id)
@@ -76,7 +85,7 @@ final class AggregateSearchEngine {
                     }
                 }
             }
-            var values: [(String, Result<[Song], Error>)] = []
+            var values: [SearchBatch] = []
             for await value in group { values.append(value) }
             return values
         }
@@ -133,26 +142,70 @@ final class AggregateSearchEngine {
             return lhs.song.name.localizedStandardCompare(rhs.song.name) == .orderedAscending
         }
 
-        let playlistProviders = providers.filter { $0.info.searchPlaylist }
-        let albumProviders = providers.filter { $0.info.searchAlbum }
-        let artistProviders = providers.filter { $0.info.searchArtist }
-        let cookie: @Sendable (String) -> String = { source in cookieFor(source) }
-        let playlists = await collect(providers: playlistProviders, limit: limit) { provider in
-            (try? await provider.searchPlaylists(cookie: cookie(provider.info.id),
-                                                  keyword: keyword, page: 1, limit: limit)) ?? []
+        var playlists: [PlaylistItem] = []
+        var albums: [AlbumSummary] = []
+        var artists: [PlaylistItem] = []
+        if includeCollections {
+            let cookie: @Sendable (String) -> String = { source in cookieFor(source) }
+            playlists = await collect(providers: providers.filter { $0.info.searchPlaylist }, limit: limit) { provider in
+                (try? await provider.searchPlaylists(cookie: cookie(provider.info.id),
+                                                      keyword: keyword, page: 1, limit: limit)) ?? []
+            }
+            albums = await collect(providers: providers.filter { $0.info.searchAlbum }, limit: limit) { provider in
+                (try? await provider.searchAlbums(cookie: cookie(provider.info.id),
+                                                   keyword: keyword, page: 1, limit: limit)) ?? []
+            }
+            artists = await collect(providers: providers.filter { $0.info.searchArtist }, limit: limit) { provider in
+                (try? await provider.searchArtists(cookie: cookie(provider.info.id),
+                                                    keyword: keyword, page: 1, limit: limit)) ?? []
+            }
         }
-        let albums = await collect(providers: albumProviders, limit: limit) { provider in
-            (try? await provider.searchAlbums(cookie: cookie(provider.info.id),
-                                               keyword: keyword, page: 1, limit: limit)) ?? []
+        let result = AggregatedSearchResult(songs: merged, playlists: playlists, albums: albums,
+                                            artists: artists, errors: errors,
+                                            searchedSources: providers.map { $0.info.name },
+                                            failedSources: failedSources)
+        cache[cacheKey] = (Date(), result)
+        return result
+    }
+
+    /// 搜索结果页切到“歌单/专辑/歌手”时才查对应类型，首次提交只查单曲。
+    /// 之前一次提交会同时打单曲、歌单、专辑、歌手四轮，20 个音源就是 80+ 个请求。
+    func searchPlaylists(keyword: String, limit: Int = 30) async -> [PlaylistItem] {
+        await searchCollections(keyword: keyword, limit: limit,
+                                flag: \.searchPlaylist) { provider, cookie in
+            (try? await provider.searchPlaylists(cookie: cookie, keyword: keyword, page: 1, limit: limit)) ?? []
         }
-        let artists = await collect(providers: artistProviders, limit: limit) { provider in
-            (try? await provider.searchArtists(cookie: cookie(provider.info.id),
-                                                keyword: keyword, page: 1, limit: limit)) ?? []
+    }
+
+    func searchAlbums(keyword: String, limit: Int = 30) async -> [AlbumSummary] {
+        await searchCollections(keyword: keyword, limit: limit,
+                                flag: \.searchAlbum) { provider, cookie in
+            (try? await provider.searchAlbums(cookie: cookie, keyword: keyword, page: 1, limit: limit)) ?? []
         }
-        return AggregatedSearchResult(songs: merged, playlists: playlists, albums: albums,
-                                      artists: artists, errors: errors,
-                                      searchedSources: providers.map { $0.info.name },
-                                      failedSources: failedSources)
+    }
+
+    func searchArtists(keyword: String, limit: Int = 30) async -> [PlaylistItem] {
+        await searchCollections(keyword: keyword, limit: limit,
+                                flag: \.searchArtist) { provider, cookie in
+            (try? await provider.searchArtists(cookie: cookie, keyword: keyword, page: 1, limit: limit)) ?? []
+        }
+    }
+
+    private func searchCollections<T>(keyword: String, limit: Int,
+                                      flag: KeyPath<ProviderInfo, Bool>,
+                                      _ body: @escaping (MusicSourceProvider, String) async -> [T]) async -> [T] {
+        guard !keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        let providers = await MainActor.run {
+            registry.enabledProviders().filter {
+                $0.info[keyPath: flag] && !($0 is UnavailableProvider)
+            }
+        }
+        let cookieFor: @Sendable (String) -> String = { [cookieProvider] source in
+            cookieProvider?(source) ?? ""
+        }
+        return await collect(providers: providers, limit: limit) { provider in
+            await body(provider, cookieFor(provider.info.id))
+        }
     }
 
     private func collect<T>(providers: [MusicSourceProvider], limit: Int,

@@ -25,6 +25,30 @@ enum LocalLibrary {
 
     static let extensions: Set<String> = ["mp3", "m4a", "aac", "flac", "wav", "aiff", "aif", "caf", "mp4"]
 
+    struct ScanDiff {
+        var songs: [Song] = []
+        var added: [Song] = []
+        var removed: [Song] = []
+        var unchangedCount = 0
+    }
+
+    /// 扫描并和上一次结果比较，供本地音乐页显示新增/移除。
+    static func scanWithDiff(previous: [Song]) -> ScanDiff {
+        let current = scan()
+        let currentPaths = Set(current.compactMap(\.localPath))
+        let previousPaths = Set(previous.compactMap(\.localPath))
+        let added = current.filter { path in
+            guard let path = path.localPath else { return false }
+            return !previousPaths.contains(path)
+        }
+        let removed = previous.filter { song in
+            guard let path = song.localPath else { return false }
+            return !currentPaths.contains(path)
+        }
+        return ScanDiff(songs: current, added: added, removed: removed,
+                        unchangedCount: current.count - added.count)
+    }
+
     static func scan() -> [Song] {
         ensureDirectories()
         var songs: [Song] = []
@@ -77,6 +101,27 @@ enum LocalLibrary {
             fee: 0,
             localPath: url.path
         )
+    }
+
+    /// 从“文件”或其它 App 打开的音频复制进 Music，返回落盘目标。
+    @discardableResult
+    static func importFile(at url: URL) -> URL? {
+        ensureDirectories()
+        let ext = url.pathExtension
+        guard extensions.contains(ext.lowercased()) else { return nil }
+        let base = url.deletingPathExtension().lastPathComponent
+        var target = musicDirectory.appendingPathComponent(safeFileName(base, ext: ext))
+        if FileManager.default.fileExists(atPath: target.path) {
+            target = musicDirectory.appendingPathComponent(
+                safeFileName("\(base)-\(UUID().uuidString.prefix(6))", ext: ext)
+            )
+        }
+        do {
+            try FileManager.default.copyItem(at: url, to: target)
+            return target
+        } catch {
+            return nil
+        }
     }
 
     static func lyric(for song: Song) -> String? {

@@ -7,7 +7,10 @@ final class MiguProvider: MusicSourceProvider {
     let info = ProviderInfo(
         id: "migu", name: "咪咕音乐",
         search: true, download: true, lyrics: true, parseSong: true,
+        searchPlaylist: true, recommendedPlaylists: true, playlistSongs: true,
         searchAlbum: true, searchArtist: true,
+        playlistCategories: true, topLists: true, topListSongs: true, hotSongs: true,
+        listeningModes: true,
         loginRequired: false, note: "公开接口；VIP 档取决于单曲版权"
     )
 
@@ -30,6 +33,82 @@ final class MiguProvider: MusicSourceProvider {
         return SongSearchPage(songs: songs, page: safePage, hasMore: songs.count >= safeLimit)
     }
 
+    func recommendedPlaylists(cookie: String) async throws -> [PlaylistItem] {
+        try await searchPlaylists(cookie: cookie, keyword: "华语", page: 1, limit: 30)
+    }
+
+    func searchPlaylists(cookie: String, keyword: String, page: Int, limit: Int) async throws -> [PlaylistItem] {
+        let switchJSON = #"{"song":0,"album":0,"singer":0,"tagSong":0,"mvSong":0,"songlist":1,"bestShow":1}"#
+        let url = searchURL + "?" + query([
+            ("ua", "Android_migu"), ("version", "5.0.1"), ("text", keyword),
+            ("pageNo", String(max(1, page))), ("pageSize", String(min(50, max(1, limit)))),
+            ("searchSwitch", switchJSON)
+        ])
+        let result = try await http.get(url, headers: [
+            "User-Agent": androidUA, "Referer": "https://music.migu.cn/",
+            "Accept": "application/json"
+        ], cookie: cookie)
+        guard let root = result.jsonObject,
+              let data = root["songListResultData"] as? [String: Any],
+              let rows = data["result"] as? [[String: Any]] else { return [] }
+        return rows.compactMap { item in
+            let id = string(item["id"]).trimmingCharacters(in: .whitespaces)
+            let name = clean(string(item["name"]))
+            guard !id.isEmpty, !name.isEmpty else { return nil }
+            return PlaylistItem(
+                id: "migu:\(id)", source: "migu", name: name,
+                cover: bestImage(item["imgItems"]).isEmpty ? string(item["musicListPicUrl"]) : bestImage(item["imgItems"]),
+                trackCount: int(item["musicNum"]), playCount: int(item["playNum"]),
+                creator: string(item["userName"]).isEmpty ? string(item["ownerName"]) : string(item["userName"]),
+                link: "https://music.migu.cn/v3/music/playlist/\(id)",
+                extra: ["playlist_id": id, "resource_type": string(item["resourceType"]).isEmpty ? "2021" : string(item["resourceType"])]
+            )
+        }
+    }
+
+    func playlistSongs(cookie: String, id: String) async throws -> [Song] {
+        let playlistID = id.replacingOccurrences(of: "migu:", with: "")
+        guard !playlistID.isEmpty, playlistID.allSatisfy({ $0.isNumber }) else { throw ProviderError.badURL }
+        var songs: [Song] = []
+        var seen = Set<String>()
+        var page = 1
+        while page <= 20 {
+            let url = "https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0?" + query([
+                ("pageNo", String(page)), ("pageSize", "50"), ("playlistId", playlistID)
+            ])
+            let result = try await http.get(url, headers: [
+                "User-Agent": androidUA, "Referer": "https://music.migu.cn/",
+                "Accept": "application/json"
+            ], cookie: cookie)
+            guard let root = result.jsonObject else { throw ProviderError.empty }
+            let code = string(root["code"])
+            if !code.isEmpty && code != "000000" { throw ProviderError.api(string(root["info"]).isEmpty ? code : string(root["info"])) }
+            guard let data = root["data"] as? [String: Any],
+                  let rows = data["songList"] as? [[String: Any]], !rows.isEmpty else { break }
+            let before = songs.count
+            for row in rows {
+                guard let song = parseSong(row) else { continue }
+                let key = song.extra["content_id"] ?? song.nativeID
+                if seen.insert(key).inserted { songs.append(song) }
+            }
+            if rows.count < 50 || songs.count == before { break }
+            page += 1
+        }
+        if songs.isEmpty { throw ProviderError.empty }
+        return songs
+    }
+
+    func categories(cookie: String) async throws -> [PlaylistCategory] {
+        Self.categoryKeywords.map { item in
+            PlaylistCategory(name: item.0, source: "migu", group: item.0)
+        }
+    }
+
+    func categoryPlaylists(cookie: String, id: String, page: Int, limit: Int) async throws -> [PlaylistItem] {
+        let keyword = id.trimmingCharacters(in: .whitespaces).isEmpty ? "华语" : id
+        return try await searchPlaylists(cookie: cookie, keyword: keyword, page: page, limit: limit)
+    }
+
     private func search(cookie: String, keyword: String, page: Int, limit: Int) async throws -> HTTPResult {
         let switchJSON = #"{"song":1,"album":1,"singer":1}"#
         let url = searchURL + "?" + query([
@@ -40,6 +119,37 @@ final class MiguProvider: MusicSourceProvider {
             "User-Agent": androidUA, "Referer": "https://music.migu.cn/",
             "Accept": "application/json"
         ], cookie: cookie)
+    }
+
+    /// 榜单接口的 songData 字段名和搜索接口不一致：歌手是 singerList、
+    /// 专辑是 album/albumId、封面是 img1~3、名称是 songName。先归一化再复用
+    /// parseSong，否则每一行都会因为缺少 singers/albums 被过滤掉。
+    private func parseChartSong(_ item: [String: Any]) -> Song? {
+        var normalized = item
+        if normalized["singers"] == nil, let singers = item["singerList"] as? [[String: Any]] {
+            normalized["singers"] = singers
+        }
+        if normalized["albums"] == nil {
+            let name = string(item["album"])
+            let albumID = string(item["albumId"])
+            if !name.isEmpty || !albumID.isEmpty {
+                normalized["albums"] = [["name": name, "id": albumID]]
+            }
+        }
+        if normalized["imgItems"] == nil {
+            let urls = ["img1", "img2", "img3"].compactMap { key -> String? in
+                let value = string(item[key]).trimmingCharacters(in: .whitespacesAndNewlines)
+                return value.isEmpty ? nil : value
+            }
+            if !urls.isEmpty { normalized["imgItems"] = urls.map { ["img": $0] } }
+        }
+        if normalized["name"] == nil, let name = item["songName"] { normalized["name"] = name }
+        if normalized["id"] == nil, let id = item["songId"] { normalized["id"] = id }
+        if normalized["lyricUrl"] == nil, let lyric = item["lyricUrl"] { normalized["lyricUrl"] = lyric }
+        if normalized["rateFormats"] == nil, let formats = item["audioFormats"] as? [[String: Any]] {
+            normalized["rateFormats"] = formats
+        }
+        return parseSong(normalized)
     }
 
     private func parseSong(_ item: [String: Any]) -> Song? {
@@ -238,6 +348,246 @@ final class MiguProvider: MusicSourceProvider {
         return Song(id: "migu:\(id)", source: "migu", nativeID: id, name: "", link: link)
     }
 
+    // MARK: - 账号
+
+    func accountInfo(cookie: String) async throws -> ProviderAccount {
+        guard !cookie.trimmingCharacters(in: .whitespaces).isEmpty else { throw ProviderError.notLoggedIn }
+        var fields: [String: String] = [:]
+        for part in cookie.split(separator: ";") {
+            let pieces = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            if pieces.count == 2 { fields[pieces[0]] = pieces[1] }
+        }
+        func decode(_ raw: String?) -> String {
+            var text = raw?.trimmingCharacters(in: .whitespaces) ?? ""
+            for _ in 0..<2 { text = text.removingPercentEncoding ?? text }
+            return text
+        }
+        var nickname = decode(fields["migu_music_nickname"])
+        var avatar = decode(fields["migu_music_avatar"])
+        if avatar.hasPrefix("//") { avatar = "https:" + avatar }
+        if nickname.isEmpty {
+            let result = try? await http.get("https://music.migu.cn/v3/api/user/getUserInfo?_=\(Int(Date().timeIntervalSince1970 * 1000))",
+                                             headers: ["User-Agent": androidUA, "Referer": "https://music.migu.cn/"],
+                                             cookie: cookie)
+            if let root = result?.jsonObject,
+               (root["success"] as? Bool) == true || (root["success"] as? String) == "true",
+               let user = (root["data"] as? [String: Any])?["user"] as? [String: Any] {
+                nickname = clean(string(user["nickname"]))
+                if avatar.isEmpty, let art = user["avatar"] as? [String: Any] {
+                    avatar = decode(string(art["midAvatar"]))
+                }
+            }
+        }
+        guard !nickname.isEmpty else { throw ProviderError.notLoggedIn }
+        let platinum = (fields["migu_music_platinum"] ?? "0") == "1"
+        return ProviderAccount(nickname: nickname, avatar: avatar,
+                               detail: platinum ? "白金会员" : "", isVIP: platinum)
+    }
+
+    // MARK: - 排行榜
+
+    private let hotRankID = "83048887"
+    private let topListIndexURLs = [
+        "https://app.u.nf.migu.cn/bmw/rank/rank-index/v2.0",
+        "https://app.c.nf.migu.cn/pc/bmw/rank/rank-index/v1.0"
+    ]
+
+    func topLists(cookie: String) async throws -> [TopList] {
+        var errors: [String] = []
+        for endpoint in topListIndexURLs {
+            do {
+                let result = try await http.get(endpoint, headers: [
+                    "User-Agent": androidUA, "Referer": "https://music.migu.cn/",
+                    "channel": channel, "version": "7.41.13", "Accept": "application/json"
+                ], cookie: cookie)
+                guard let root = result.jsonObject else { throw ProviderError.empty }
+                let code = string(root["code"])
+                if !code.isEmpty && code != "000000" { throw ProviderError.api(string(root["info"]).isEmpty ? code : string(root["info"])) }
+                guard let data = root["data"] as? [String: Any],
+                      let groups = data["contents"] as? [[String: Any]] else { throw ProviderError.empty }
+                var seen = Set<String>()
+                var lists: [TopList] = []
+                for group in groups {
+                    let groupName = clean(string(group["style"])).isEmpty ? "咪咕榜单" : clean(string(group["style"]))
+                    for item in group["contents"] as? [[String: Any]] ?? [] {
+                        let rankID = string(item["rankId"]).trimmingCharacters(in: .whitespaces)
+                        let name = clean(string(item["rankName"]))
+                        guard !rankID.isEmpty, !name.isEmpty, seen.insert(rankID).inserted else { continue }
+                        lists.append(TopList(id: rankID, name: name, source: "migu",
+                                             cover: string(item["imageUrl"]),
+                                             updateFrequency: groupName))
+                    }
+                }
+                if !lists.isEmpty { return lists }
+                errors.append("empty rank index")
+            } catch { errors.append(error.localizedDescription) }
+        }
+        throw ProviderError.api("咪咕排行榜加载失败：\(errors.joined(separator: "；"))")
+    }
+
+    func topListSongs(cookie: String, id: String) async throws -> [Song] {
+        try await fetchTopListSongs(cookie: cookie, rankID: id, limit: 0)
+    }
+
+    func hotSongs(cookie: String, limit: Int) async throws -> [Song] {
+        try await fetchTopListSongs(cookie: cookie, rankID: hotRankID, limit: min(50, max(1, limit)))
+    }
+
+    private func fetchTopListSongs(cookie: String, rankID: String, limit: Int) async throws -> [Song] {
+        let trimmed = rankID.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, trimmed.allSatisfy({ $0.isNumber }) else {
+            throw ProviderError.api("无效的咪咕榜单 ID")
+        }
+        var songs: [Song] = []
+        var seen = Set<String>()
+        var page = 1
+        while page <= 10 {
+            let url = "https://app.c.nf.migu.cn/bmw/rank/rank-info/v1.0?" +
+                query([("pageNo", String(page)), ("rankId", trimmed)])
+            let result = try await http.get(url, headers: [
+                "User-Agent": androidUA, "Referer": "https://music.migu.cn/",
+                "channel": channel, "version": "7.41.13", "Accept": "application/json"
+            ], cookie: cookie)
+            guard let root = result.jsonObject else { throw ProviderError.empty }
+            let code = string(root["code"])
+            if !code.isEmpty && code != "000000" {
+                throw ProviderError.api("咪咕榜单接口错误：\(string(root["info"]))")
+            }
+            guard let data = root["data"] as? [String: Any],
+                  let rows = data["contents"] as? [[String: Any]], !rows.isEmpty else { break }
+            for row in rows {
+                let raw = string(row["songData"])
+                guard !raw.isEmpty,
+                      let data = raw.data(using: .utf8),
+                      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let song = parseChartSong(object) else { continue }
+                let key = song.extra["content_id"].flatMap { $0.isEmpty ? nil : $0 } ?? song.id
+                guard seen.insert(key).inserted else { continue }
+                var extra = song.extra
+                extra["rank"] = String(songs.count + 1)
+                extra["toplist_id"] = trimmed
+                let score = string(row["score"])
+                if !score.isEmpty { extra["rank_score"] = score }
+                songs.append(Song(id: song.id, source: song.source, nativeID: song.nativeID,
+                                  name: song.name, artist: song.artist, album: song.album,
+                                  cover: song.cover, durationMS: song.durationMS,
+                                  bitrate: song.bitrate, albumID: song.albumID,
+                                  link: song.link, extra: extra, isVIP: song.isVIP))
+                if limit > 0 && songs.count >= limit { return songs }
+            }
+            let hasNext = (data["hasNextPage"] as? Bool) ?? false
+            if !hasNext { break }
+            page += 1
+        }
+        guard !songs.isEmpty else { throw ProviderError.empty }
+        return songs
+    }
+
+    // MARK: - 听歌模式
+
+    func listeningModes(cookie: String) async throws -> [ListeningMode] {
+        let url = "https://app.c.nf.migu.cn/bmw/page/view/listen-freely/v1.0"
+        let result = try await http.get(url, headers: [
+            "User-Agent": androidUA, "Referer": "https://music.migu.cn/",
+            "channel": channel, "version": "7.41.13", "Accept": "application/json"
+        ], cookie: cookie)
+        guard let root = result.jsonObject, string(root["code"]) == "000000",
+              let blocks = root["data"] as? [[String: Any]] else {
+            throw ProviderError.api("咪咕听歌模式暂时不可用")
+        }
+        var modes: [ListeningMode] = []
+        for block in blocks {
+            let group = string(block["title"]).isEmpty ? "听歌模式" : string(block["title"])
+            let entries = block["content"] as? [[String: Any]] ?? []
+            for entry in entries {
+                let modelID = string(entry["modelId"]).trimmingCharacters(in: .whitespaces)
+                let name = clean(string(entry["title"]))
+                guard !modelID.isEmpty, !name.isEmpty else { continue }
+                modes.append(ListeningMode(
+                    id: "model:\(modelID)", name: name, source: "migu",
+                    cover: string(entry["img"]), subtitle: clean(string(entry["subTitle"])),
+                    group: group, extra: ["model_id": modelID]
+                ))
+            }
+        }
+        guard !modes.isEmpty else { throw ProviderError.empty }
+        return modes
+    }
+
+    func listeningModeSongs(cookie: String, mode: ListeningMode) async throws -> [Song] {
+        let modelID = (mode.extra["model_id"] ?? mode.id.replacingOccurrences(of: "model:", with: ""))
+            .trimmingCharacters(in: .whitespaces)
+        guard modelID.allSatisfy({ $0.isNumber }), !modelID.isEmpty else {
+            throw ProviderError.api("无效的咪咕听歌模式")
+        }
+        let url = "https://app.c.nf.migu.cn/resource-dataloader/recommend/listen-freely/v2.0?modelId=\(modelID)"
+        let result = try await http.get(url, headers: [
+            "User-Agent": androidUA, "Referer": "https://music.migu.cn/",
+            "channel": channel, "version": "7.41.13", "Accept": "application/json"
+        ], cookie: cookie)
+        guard let root = result.jsonObject, string(root["code"]) == "000000", let data = root["data"] else {
+            throw ProviderError.api("咪咕听歌模式出歌失败")
+        }
+        let songs = findListenSongs(data).compactMap(parseListenSong)
+        guard !songs.isEmpty else {
+            throw ProviderError.api(cookie.isEmpty ? "「\(mode.name)」需要登录咪咕后播放" : "「\(mode.name)」暂时没有歌曲")
+        }
+        return songs
+    }
+
+    private func findListenSongs(_ value: Any) -> [[String: Any]] {
+        if let list = value as? [[String: Any]] {
+            let looksLikeSongs = !list.isEmpty && list.allSatisfy {
+                $0["contentId"] != nil || $0["songName"] != nil || $0["songId"] != nil || $0["name"] != nil
+            }
+            if looksLikeSongs { return list }
+        }
+        if let dict = value as? [String: Any] {
+            for key in ["songList", "songs", "resourceList", "list", "songlist", "items"] {
+                if let list = dict[key] as? [[String: Any]], !list.isEmpty { return list }
+            }
+            for child in dict.values {
+                let found = findListenSongs(child)
+                if !found.isEmpty { return found }
+            }
+        }
+        if let list = value as? [Any] {
+            for child in list {
+                let found = findListenSongs(child)
+                if !found.isEmpty { return found }
+            }
+        }
+        return []
+    }
+
+    private func parseListenSong(_ item: [String: Any]) -> Song? {
+        let contentID = firstNonEmpty(string(item["contentId"]), string(item["copyrightId"]), string(item["id"]))
+        let name = clean(firstNonEmpty(string(item["name"]), string(item["songName"])))
+        guard !contentID.isEmpty, !name.isEmpty else { return nil }
+        let singers = item["singers"] as? [[String: Any]] ?? []
+        let joinedArtist = singers.compactMap { clean(string($0["name"])) }.filter { !$0.isEmpty }.joined(separator: " / ")
+        let artist = joinedArtist.isEmpty ? clean(string(item["singerName"])) : joinedArtist
+        let albums = item["albums"] as? [[String: Any]] ?? []
+        let album = clean(albums.first.map { string($0["name"]) } ?? string(item["albumName"]))
+        let albumID = firstNonEmpty(albums.first.map { string($0["id"]) } ?? "", string(item["albumId"]))
+        let cover = firstNonEmpty(string(item["img"]), string(item["imgUrl"]), bestImage(item["imgItems"]))
+        let rawDuration = int(item["duration"])
+        let durationMS = rawDuration > 10_000 ? rawDuration : rawDuration * 1000
+        let copyrightID = string(item["copyrightId"])
+        return Song(
+            id: "migu:\(contentID)", source: "migu", nativeID: contentID,
+            name: name, artist: artist, album: album, cover: cover,
+            durationMS: durationMS, albumID: albumID,
+            link: "https://music.migu.cn/v3/music/song/\(firstNonEmpty(string(item["songId"]), contentID))",
+            extra: [
+                "content_id": contentID, "copyright_id": copyrightID,
+                "resource_type": string(item["resourceType"]).isEmpty ? "2" : string(item["resourceType"]),
+                "song_id": firstNonEmpty(string(item["songId"]), contentID),
+                "album_id": albumID
+            ]
+        )
+    }
+
     // MARK: - 工具
 
     private func bestImage(_ value: Any?) -> String {
@@ -272,6 +622,10 @@ final class MiguProvider: MusicSourceProvider {
         return ""
     }
 
+    private func firstNonEmpty(_ values: String...) -> String {
+        values.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
+    }
+
     private func clean(_ value: String) -> String {
         value.replacingOccurrences(of: "&nbsp;", with: " ")
             .replacingOccurrences(of: "&amp;", with: "&")
@@ -289,4 +643,11 @@ final class MiguProvider: MusicSourceProvider {
               let valueRange = Range(match.range(at: 1), in: text) else { return nil }
         return String(text[valueRange])
     }
+
+    private static let categoryKeywords: [(String, String)] = [
+        ("华语", "语种"), ("欧美", "语种"), ("日语", "语种"), ("韩语", "语种"), ("粤语", "语种"),
+        ("流行", "风格"), ("摇滚", "风格"), ("民谣", "风格"), ("电子", "风格"), ("说唱", "风格"),
+        ("古风", "风格"), ("轻音乐", "风格"), ("影视", "场景"), ("ACG", "场景"),
+        ("治愈", "场景"), ("运动", "场景"), ("学习", "场景"), ("睡前", "场景")
+    ]
 }

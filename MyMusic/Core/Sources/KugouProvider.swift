@@ -85,14 +85,24 @@ final class KugouProvider: MusicSourceProvider {
         let id = string(first["id"])
         let accessKey = string(first["accesskey"])
         guard !id.isEmpty, !accessKey.isEmpty else { throw ProviderError.empty }
-        let downloadURL = "https://lyrics.kugou.com/download?" + query([
-            ("ver", "1"), ("client", "pc"), ("id", id), ("accesskey", accessKey),
-            ("fmt", "lrc"), ("charset", "utf8")
-        ])
-        let result = try await http.get(downloadURL, headers: headers(), cookie: cookie)
-        guard let data = result.jsonObject,
-              let base64 = data["content"] as? String,
-              let decoded = Data(base64Encoded: base64),
+        func fetch(_ format: String) async throws -> String {
+            let url = "https://lyrics.kugou.com/download?" + query([
+                ("ver", "1"), ("client", "pc"), ("id", id), ("accesskey", accessKey),
+                ("fmt", format), ("charset", "utf8")
+            ])
+            let result = try await http.get(url, headers: headers(), cookie: cookie)
+            guard let body = result.jsonObject, let content = body["content"] as? String else {
+                throw ProviderError.empty
+            }
+            return content
+        }
+
+        // KRC 带逐字时间轴，优先使用；解密/解压失败再退回普通 LRC。
+        if let krc = try? await fetch("krc"), let doc = KRCConverter.document(fromBase64: krc), !doc.isEmpty {
+            return doc
+        }
+        let lrcBase64 = try await fetch("lrc")
+        guard let decoded = Data(base64Encoded: lrcBase64),
               let text = String(data: decoded, encoding: .utf8), !text.isEmpty else {
             throw ProviderError.empty
         }

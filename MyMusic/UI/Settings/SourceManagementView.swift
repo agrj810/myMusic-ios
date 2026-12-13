@@ -42,6 +42,12 @@ struct SourceManagementView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(theme.palette.onSurfaceVariant)
                     .lineLimit(2)
+                if let account = model.accounts[id], !account.nickname.isEmpty || !account.detail.isEmpty {
+                    Text([account.nickname, account.detail].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.system(size: 10))
+                        .foregroundStyle(theme.palette.primary)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 8)
             if available {
@@ -74,6 +80,11 @@ struct SourceManagementView: View {
             }
         }
         .padding(.vertical, 3)
+        .contextMenu {
+            if model.isLoggedIn(id) {
+                Button(role: .destructive) { model.logout(id) } label: { Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right") }
+            }
+        }
     }
 
     private func needsLogin(_ info: ProviderInfo?) -> Bool {

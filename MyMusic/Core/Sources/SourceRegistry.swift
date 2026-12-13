@@ -31,8 +31,15 @@ final class SourceRegistry {
         register(NeteaseProvider())
         register(hub)
         for provider in MHubPlatforms.providers(hub: hub) { register(provider) }
+        // 原生 QQ 协议覆盖 music.op.wiki 的 tencent 包装；搜索/取流/歌词/个人歌单走 CodaCore。
+        register(QQProvider())
+        register(YouTubeMusicProvider())
+        register(BilibiliProvider())
         register(KuwoProvider())
         register(KugouProvider())
+        // 原生酷狗协议覆盖公开接口版，保留原 Provider 作为内部兜底。
+        register(KugouNativeProvider())
+        register(BodianProvider())
         register(FivesingProvider())
         register(YuntingProvider())
         register(JamendoProvider())
@@ -40,6 +47,7 @@ final class SourceRegistry {
         register(JooxProvider())
         register(SpotifyProvider())
         register(SodaProvider())
+        register(QishuiNativeProvider())
         register(MiguProvider())
         register(SubsonicProvider())
         register(LXProvider())

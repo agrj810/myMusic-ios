@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
@@ -23,6 +24,9 @@ struct RootView: View {
                 }
             }
             .environment(\.appTheme, model.theme(for: systemScheme))
+            .transaction { transaction in
+                if model.settings.reduceMotion { transaction.animation = nil }
+            }
         }
         .preferredColorScheme(preferred)
         .overlay(alignment: .bottom) {
@@ -33,7 +37,7 @@ struct RootView: View {
                     .allowsHitTesting(false)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: model.toastText)
+        .animation(model.settings.reduceMotion ? nil : .easeOut(duration: 0.2), value: model.toastText)
         .fullScreenCover(isPresented: $model.showPlayer) {
             PlayerView()
                 .environmentObject(model)
@@ -48,6 +52,46 @@ struct RootView: View {
             SourceLoginView(sourceID: target.id)
                 .environmentObject(model)
                 .environment(\.appTheme, model.theme(for: systemScheme))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .myMusicLanCommand)) { note in
+            guard let command = note.userInfo?["command"] as? String else { return }
+            switch command {
+            case "play": if !model.player.isPlaying { model.player.togglePlay() }
+            case "pause": if model.player.isPlaying { model.player.togglePlay() }
+            case "next": model.player.next()
+            case "previous": model.player.previous()
+            case "request":
+                let query = (note.userInfo?["payload"] as? [String: String])?["query"] ?? ""
+                guard !query.isEmpty else { return }
+                Task { @MainActor in
+                    guard let provider = SourceRegistry.shared.provider(model.sourceID),
+                          provider.info.search else { return }
+                    do {
+                        let page = try await provider.searchSongs(cookie: model.cookie(for: model.sourceID),
+                                                                 keyword: query, page: 1, limit: 1)
+                        if let song = page.songs.first {
+                            model.play([song])
+                            model.showToast("点歌：\(song.name)")
+                        } else {
+                            model.showToast("没有找到「\(query)」")
+                        }
+                    } catch {
+                        model.showToast("点歌失败：\(error.localizedDescription)")
+                    }
+                }
+            case "state":
+                let payload = note.userInfo?["payload"] as? [String: String] ?? [:]
+                let sender = note.userInfo?["sender"] as? String ?? "另一台设备"
+                let title = payload["title"] ?? "当前曲目"
+                let artist = payload["artist"] ?? ""
+                model.showToast("\(sender)：\(title)\(artist.isEmpty ? "" : " · \(artist)")")
+            default: break
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .myMusicLanFile)) { note in
+            guard let path = note.userInfo?["path"] as? String else { return }
+            model.showToast("已接收文件：\((path as NSString).lastPathComponent)")
+            model.tab = .library
         }
     }
 
