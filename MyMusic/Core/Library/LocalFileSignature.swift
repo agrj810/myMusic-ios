@@ -10,16 +10,17 @@ enum LocalFileSignature {
     static func hash(url: URL) -> (hash: String, size: Int64)? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        guard let size = try? handle.seekToEnd() else { return nil }
+        guard let fileSize = try? handle.seekToEnd() else { return nil }
+        let size = Int64(fileSize)
         var hasher = SHA256()
-        let headLength = Int(min(size, window))
+        let headLength = Int(min(size, Int64(window)))
         if headLength > 0, let head = try? handle.read(upToCount: headLength) {
             hasher.update(data: head)
         }
-        if size > window {
-            let tailOffset = size > window ? size - window : 0
-            if (try? handle.seek(toOffset: tailOffset)) != nil,
-               let tail = try? handle.read(upToCount: Int(min(size - tailOffset, window))) {
+        if size > Int64(window) {
+            let tailOffset = size > Int64(window) ? size - Int64(window) : 0
+            if (try? handle.seek(toOffset: UInt64(tailOffset))) != nil,
+               let tail = try? handle.read(upToCount: Int(min(size - tailOffset, Int64(window)))) {
                 hasher.update(data: tail)
             }
         }
@@ -27,7 +28,7 @@ enum LocalFileSignature {
         sizeBytes.reverse()
         hasher.update(data: Data(sizeBytes))
         let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        return (digest, size)
+        return (digest, Int64(size))
     }
 
     static func key(hash: String) -> String { "local:sha256:" + hash }
