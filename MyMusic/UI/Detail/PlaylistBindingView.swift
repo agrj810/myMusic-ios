@@ -189,6 +189,25 @@ struct PlaylistBindingView: View {
         resolving = true
         Task {
             defer { resolving = false }
+            // 先用通用链接识别：网易云/QQ/酷我/咪咕/酷狗的歌单链接都能直接拿到 platform + id，
+            // 不必依赖各 provider 自己的 parsePlaylist（多数平台没实现那个方法）。
+            if let parsed = LinkParser.parse(text), parsed.kind == .playlist {
+                let source = SourceCatalog.canonical(parsed.source)
+                guard let provider = SourceRegistry.shared.provider(source) else {
+                    message = "这个平台不支持歌单"
+                    return
+                }
+                do {
+                    let songs = try await provider.playlistSongs(cookie: model.cookie(for: source), id: parsed.id)
+                    model.library.bind(playlistID, to: PlaylistLink(provider: source, id: parsed.id, cover: songs.first?.cover ?? ""))
+                    model.library.mergePlatformTracks(songs, into: playlistID, replaceOrder: true)
+                    model.showToast("已绑定并导入 \(songs.count) 首")
+                    dismiss()
+                } catch {
+                    message = "读取歌单失败：\(error.localizedDescription)"
+                }
+                return
+            }
             guard let provider = SourceRegistry.shared.provider(providerID) else { return }
             do {
                 let result = try await provider.parsePlaylist(cookie: model.cookie(for: providerID), link: text)
