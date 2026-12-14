@@ -7,10 +7,33 @@ struct PlaylistLink: Codable, Hashable {
     var provider: String
     var id: String
     var cover: String = ""
+    /// `playlist` 是平台歌单，`toplist` 是平台榜单（部分平台没有公开歌单接口，用榜单兜底绑定）。
+    var kind: String = "playlist"
     /// 本机上次从平台刷新的时间（不参与同步）。
     var syncedAt: Date? = nil
 
     var bound: Bool { !provider.isEmpty && !id.isEmpty }
+
+    init(provider: String, id: String, cover: String = "", kind: String = "playlist",
+         syncedAt: Date? = nil) {
+        self.provider = provider
+        self.id = id
+        self.cover = cover
+        self.kind = kind
+        self.syncedAt = syncedAt
+    }
+
+    private enum CodingKeys: String, CodingKey { case provider, id, cover, kind, syncedAt }
+
+    // 旧版歌单文件里没有 `kind`，解码时按歌单处理，不能因为缺字段把整个歌单读丢。
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        provider = try container.decode(String.self, forKey: .provider)
+        id = try container.decode(String.self, forKey: .id)
+        cover = (try? container.decodeIfPresent(String.self, forKey: .cover)) ?? ""
+        kind = (try? container.decodeIfPresent(String.self, forKey: .kind)) ?? "playlist"
+        syncedAt = try? container.decodeIfPresent(Date.self, forKey: .syncedAt)
+    }
 }
 
 struct CustomPlaylist: Identifiable, Hashable, Codable {
@@ -270,7 +293,9 @@ final class LibraryStore: ObservableObject {
     /// 返回新增数量；`replaced` 为 true 时按「平台为准」重排（本地额外曲目仍保留在末尾）。
     @discardableResult
     func mergePlatformTracks(_ songs: [Song], into playlistID: UUID, replaceOrder: Bool = false) -> Int {
-        guard let index = playlists.firstIndex(where: { $0.id == playlistID }) else { return 0 }
+        // 空结果一律当成“这次没读到”，不改歌单、也不刷新 syncedAt。
+        // 否则接口风控/登录过期时会把“上次刷新”时间戳往前推，看着像刷新成功。
+        guard !songs.isEmpty, let index = playlists.firstIndex(where: { $0.id == playlistID }) else { return 0 }
         var existing = Set(playlists[index].songs.map(\.id))
         var added = 0
         for song in songs where !existing.contains(song.id) {

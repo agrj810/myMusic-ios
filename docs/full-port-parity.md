@@ -1,3 +1,18 @@
+## 1.7.17 本轮落地（歌单修复 + 伴奏提取）
+
+| 条目 | 上游实现 | iOS 本轮 |
+|---|---|---|
+| 酷我歌单 | `playlistSongs` 旧 `search.kuwo.cn/r.s` | ID 前缀归一（`kuwo:` / `kuwo:pl:` / `pid=`）+ 网页版 `api/www/playlist/playListInfo` 优先、旧接口兜底 |
+| 咪咕歌单 | `playlistSongs` | ID 归一支持 `migu:pl:` 等前缀，非数字直接报链接无效 |
+| 酷狗歌单 | 原生桥 + 公开接口 | 原生桥失败/空时自动回退 `KugouProvider`（mobilecdn special/song 分页） |
+| 歌单失效提示 | 无 | 详情页区分「登录失效 / 空列表 / 风控 / 不支持」，不再只显示“没有拿到歌曲” |
+| 保存到自建歌单 | — | 原来写死网易云接口，酷我/QQ/酷狗歌单必然失败；改为按歌单自身音源走统一入口 |
+| 绑定面板榜单兜底 | — | 账号歌单读不到时列出平台榜单，可绑定并走 `topListSongs` 刷新 |
+| 空结果保护 | — | 平台返回空列表时不动歌单、不刷新 `syncedAt`，避免“看起来刷新成功” |
+| 链接识别 | — | 新增咪咕 `music.migu.cn` 链接解析 |
+| 伴奏提取（中置） | `CenterExtractor` + `StemTrack` + `InstrumentalAlign` | `KaraokeFFT` + `CenterExtractor` + `KaraokeInstrumentalBuilder`：`Documents/karaoke/instrumental/` 输出伴奏/人声 CAF，K 歌页可试听、分享 |
+| 分离引擎 | ONNX Runtime + Spleeter 2stems fp16（约 40MB 模型） | **未做**：iOS 需要自编译 on‑device 运行时与模型下载，本轮先用纯 DSP 中置提取近似 |
+
 ## 1.7.16 本轮落地（基线已推进到上游 `e8f4599`）
 
 | 条目 | 上游实现 | iOS 本轮 |

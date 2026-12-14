@@ -35,6 +35,9 @@ enum LinkParser {
         if host.contains("kuwo.cn") {
             return kuwo(url)
         }
+        if host.contains("migu.cn") {
+            return migu(url)
+        }
         if host.contains("bilibili.com") || host.hasSuffix("b23.tv") {
             return bilibili(url)
         }
@@ -109,6 +112,15 @@ enum LinkParser {
         let kind: MusicLink.Kind = url.path.contains("playlist") ? .playlist
             : (url.path.contains("album") ? .album : .song)
         return MusicLink(source: "kuwo", kind: kind, id: id, url: url.absoluteString)
+    }
+
+    private static func migu(_ url: URL) -> MusicLink? {
+        let text = url.absoluteString
+        let kind: MusicLink.Kind = text.contains("playlist") ? .playlist
+            : (text.contains("album") ? .album : .song)
+        // 咪咕分享链接同时有 /playlist/{id} 和 ?id={id} 两种形态。
+        guard let id = queryValue(in: text, key: "id") ?? lastNumber(in: url.path) else { return nil }
+        return MusicLink(source: "migu", kind: kind, id: id, url: text)
     }
 
     private static func bilibili(_ url: URL) -> MusicLink? {

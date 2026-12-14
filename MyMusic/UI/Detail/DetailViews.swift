@@ -13,6 +13,7 @@ struct PlaylistDetailView: View {
     @State private var detail: PlaylistItem?
     @State private var loading = true
     @State private var failed = false
+    @State private var errorText: String?
     @State private var tint: Color?
     @State private var showPosterWall = false
     @State private var selecting = false
@@ -34,7 +35,8 @@ struct PlaylistDetailView: View {
                 if loading {
                     LoadingRow().padding(.top, 16)
                 } else if failed || songs.isEmpty {
-                    EmptyStateView(icon: "music.note", title: "没有拿到歌曲", message: "网络或接口暂时不可用，稍后重试")
+                    EmptyStateView(icon: "music.note", title: "没有拿到歌曲",
+                                   message: errorText ?? "网络或接口暂时不可用，稍后重试")
                 } else {
                     ForEach(songs.indices, id: \.self) { index in
                         SongRow(
@@ -287,6 +289,7 @@ struct PlaylistDetailView: View {
         loading = true
         failed = false
         let cookie = model.cookie(for: source)
+        errorText = nil
         let providerID = ["mhub", "soda", "bodian"].contains(source) ? displayItem.id : rawID
         if isChart || item.extra["kind"] == "toplist" || item.extra["kind"] == "hot" {
             do {
@@ -302,13 +305,21 @@ struct PlaylistDetailView: View {
                 AppLog.shared.error("榜单", "榜单歌曲加载失败：source=\(source) id=\(displayItem.id)", error)
             }
         }
-        if let provider = SourceRegistry.shared.provider(source),
-           provider.info.playlistSongs,
-           let value = try? await provider.playlistSongs(cookie: cookie, id: providerID),
-           !value.isEmpty {
-            songs = value
-            failed = false
-        } else if source == "netease",
+        if let provider = SourceRegistry.shared.provider(source), provider.info.playlistSongs {
+            do {
+                let value = try await provider.playlistSongs(cookie: cookie, id: providerID)
+                if !value.isEmpty {
+                    songs = value
+                    failed = false
+                } else {
+                    errorText = "\(SourceCatalog.name(source)) 返回空列表：歌单可能已删除，或接口被风控"
+                }
+            } catch {
+                errorText = explain(error)
+                AppLog.shared.error("详情", "歌单曲目加载失败：source=\(source) id=\(displayItem.id)", error)
+            }
+        }
+        if songs.isEmpty, source == "netease",
                   let result = try? await NetEaseAPI.shared.playlistDetail(id: rawID) {
             let fallbackCover = result.item.cover
             songs = result.songs.map { song in
@@ -318,13 +329,35 @@ struct PlaylistDetailView: View {
             }
             detail = result.item
             failed = songs.isEmpty
-        } else {
+        } else if songs.isEmpty {
             failed = true
+            if errorText == nil { errorText = "网络或接口暂时不可用，稍后重试" }
         }
-        if failed {
+        if songs.isEmpty {
             AppLog.shared.error("详情", "没有拿到歌曲：source=\(source) id=\(displayItem.id) kind=\(displayItem.extra["kind"] ?? "-")")
         }
         loading = false
+    }
+
+    /// 把底层错误翻成能照着做的提示：登录过期、风控、空列表各有不同处理方式。
+    private func explain(_ error: Error) -> String {
+        if let providerError = error as? ProviderError {
+            switch providerError {
+            case .notLoggedIn, .loginRequired:
+                return "登录已失效，请在账号页重新登录 \(SourceCatalog.name(source))"
+            case .empty:
+                return "接口返回空列表：歌单可能已删除，或需要登录后才能查看"
+            case .api(let message) where message.contains("风控") || message.contains("403"):
+                return "被平台风控拦了：\(message)，过一会儿再试"
+            case .api(let message):
+                return message
+            case .unsupported(let feature):
+                return "这个平台不支持读取\(feature)"
+            default:
+                return providerError.localizedDescription
+            }
+        }
+        return error.localizedDescription
     }
 
     @MainActor

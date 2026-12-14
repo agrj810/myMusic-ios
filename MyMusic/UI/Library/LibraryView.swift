@@ -113,12 +113,11 @@ struct LibraryView: View {
                                 .contextMenu {
                                     Button {
                                         let id = model.library.createPlaylist(named: playlist.name)
-                                        let provider = SourceRegistry.shared.provider("netease")
-                                        let cookie = model.cookie(for: "netease")
                                         Task { @MainActor in
-                                            guard let provider,
-                                                  let songs = try? await provider.playlistSongs(cookie: cookie,
-                                                                                                id: playlist.id) else {
+                                            // 原来写死网易云，酷我/QQ/酷狗的歌单都会拿网易云接口去拉，
+                                            // 必然“歌曲读取失败”。按歌单自己的音源走统一入口。
+                                            guard let songs = try? await model.playlistSongs(for: playlist),
+                                                  !songs.isEmpty else {
                                                 model.showToast("已建歌单，但歌曲读取失败")
                                                 return
                                             }

@@ -64,9 +64,17 @@ final class KugouNativeProvider: MusicSourceProvider {
 
     func playlistSongs(cookie: String, id: String) async throws -> [Song] {
         let raw = id.replacingOccurrences(of: "kugou:pl:", with: "")
+            .replacingOccurrences(of: "specialid=", with: "")
         guard let listID = Int(raw) else { throw ProviderError.badURL }
-        let rows = try await MyMusicKugouBridge.playlistSongs(id: listID)
-        return rows.compactMap(song(from:))
+        do {
+            let rows = try await MyMusicKugouBridge.playlistSongs(id: listID)
+            let songs = rows.compactMap(song(from:))
+            if !songs.isEmpty { return songs }
+        } catch {
+            AppLog.shared.warning("酷狗", "原生歌单读取失败，改用公开接口：\(AppLog.describe(error))")
+        }
+        // 桥接协议被风控/未登录时，公开的 mobilecdn 接口还能给出曲目。
+        return try await KugouProvider().playlistSongs(cookie: cookie, id: raw)
     }
 
     func categories(cookie: String) async throws -> [PlaylistCategory] {

@@ -36,8 +36,8 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""
         SUPPORTS_MACCATALYST: NO
-        CURRENT_PROJECT_VERSION: 33
-        MARKETING_VERSION: 1.7.16
+        CURRENT_PROJECT_VERSION: 34
+        MARKETING_VERSION: 1.7.17
     dependencies:
       - sdk: CarPlay.framework
       - package: CodaCore
@@ -62,5 +62,5 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""
-        CURRENT_PROJECT_VERSION: 33
-        MARKETING_VERSION: 1.7.16
+        CURRENT_PROJECT_VERSION: 34
+        MARKETING_VERSION: 1.7.17

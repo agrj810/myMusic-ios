@@ -14,6 +14,7 @@ struct KaraokeView: View {
     @State private var duet: KaraokeDuetPart = KaraokePreferences.duet
     @StateObject private var monitor = KaraokeMonitor.shared
     @State private var showMonitorPanel = false
+    @State private var showInstrumental = false
 
     private var player: AudioPlayer { model.player }
 
@@ -87,6 +88,10 @@ struct KaraokeView: View {
             monitorPanel
                 .presentationDetents([.height(300)])
         }
+        .sheet(isPresented: $showInstrumental) {
+            InstrumentalSheet()
+                .environment(\.appTheme, theme)
+        }
         .sheet(isPresented: $showSettings) {
             KaraokeSettingsView()
                 .environmentObject(model)
@@ -111,6 +116,14 @@ struct KaraokeView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.75))
             Spacer()
+            Button { showInstrumental = true } label: {
+                Image(systemName: "waveform.badge.minus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 38, height: 38)
+                    .background(.white.opacity(0.1), in: Circle())
+            }
+            .buttonStyle(.plain)
             Button { showMonitorPanel = true } label: {
                 Image(systemName: monitor.running ? "ear.badge.waveform" : "ear")
                     .font(.system(size: 16, weight: .semibold))

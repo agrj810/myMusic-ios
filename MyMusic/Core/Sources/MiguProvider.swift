@@ -67,8 +67,10 @@ final class MiguProvider: MusicSourceProvider {
     }
 
     func playlistSongs(cookie: String, id: String) async throws -> [Song] {
-        let playlistID = id.replacingOccurrences(of: "migu:", with: "")
-        guard !playlistID.isEmpty, playlistID.allSatisfy({ $0.isNumber }) else { throw ProviderError.badURL }
+        let playlistID = normalizePlaylistID(id)
+        guard !playlistID.isEmpty, playlistID.allSatisfy({ $0.isNumber }) else {
+            throw ProviderError.badURL
+        }
         var songs: [Song] = []
         var seen = Set<String>()
         var page = 1
@@ -391,6 +393,15 @@ final class MiguProvider: MusicSourceProvider {
         "https://app.u.nf.migu.cn/bmw/rank/rank-index/v2.0",
         "https://app.c.nf.migu.cn/pc/bmw/rank/rank-index/v1.0"
     ]
+
+    /// 咪咕歌单 ID 在库里可能带 `migu:`、`migu:pl:`、`pl:` 前缀，接口只认纯数字。
+    private func normalizePlaylistID(_ raw: String) -> String {
+        var value = raw
+        for prefix in ["migu:pl:", "migu:pid:", "migu:", "pl:"] where value.hasPrefix(prefix) {
+            value = String(value.dropFirst(prefix.count))
+        }
+        return value.split(separator: ":").last.map(String.init) ?? value
+    }
 
     func topLists(cookie: String) async throws -> [TopList] {
         var errors: [String] = []

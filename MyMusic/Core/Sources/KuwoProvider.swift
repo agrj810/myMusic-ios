@@ -161,12 +161,20 @@ final class KuwoProvider: MusicSourceProvider {
     }
 
     func playlistSongs(cookie: String, id: String) async throws -> [Song] {
+        let pid = normalizePlaylistID(id)
+        // 旧 `search.kuwo.cn/r.s` 对部分歌单会返回空列表（歌单广场/新版歌单尤其明显），
+        // 先走网页在用的 `api/www/playlist/playListInfo`，失败再退旧接口。
+        if !pid.isEmpty, let modern = try? await modernPlaylistSongs(cookie: cookie, pid: pid), !modern.isEmpty {
+            return modern
+        }
         let url = legacyAPI + "?" + query([
-            ("pn", "0"), ("rn", "500"), ("stype", "playlistinfo"), ("pid", id), ("encoding", "utf8")
+            ("pn", "0"), ("rn", "500"), ("stype", "playlistinfo"), ("pid", pid), ("encoding", "utf8")
         ])
         let result = try await http.get(url, headers: kuwoHeaders(), cookie: cookie)
         let root = try legacyObject(result.text)
-        guard let list = root["musiclist"] as? [[String: Any]] else { throw ProviderError.empty }
+        guard let list = root["musiclist"] as? [[String: Any]] else {
+            throw ProviderError.api("酷我没有拿到这个歌单的曲目，可能歌单已删除或接口风控")
+        }
         return list.compactMap { item in
             let rid = string(item["id"]).isEmpty ? string(item["musicrid"]) : string(item["id"])
             guard !rid.isEmpty else { return nil }
@@ -181,6 +189,46 @@ final class KuwoProvider: MusicSourceProvider {
 
     func recommendedPlaylists(cookie: String) async throws -> [PlaylistItem] {
         try await categoryPlaylists(cookie: cookie, id: "", page: 1, limit: 30)
+    }
+
+    /// 歌单 ID 在库里可能带 `kuwo:`、`kuwo:pl:`、`pid=` 前缀，接口只认纯数字。
+    private func normalizePlaylistID(_ raw: String) -> String {
+        var value = raw
+        for prefix in ["kuwo:pl:", "kuwo:pid:", "kuwo:", "pid="] where value.hasPrefix(prefix) {
+            value = String(value.dropFirst(prefix.count))
+        }
+        return value.split(separator: ":").last.map(String.init) ?? value
+    }
+
+    /// 网页版歌单接口：`api/www/playlist/playListInfo`，需要 cookie 里的 `kw_token` 作为 csrf。
+    private func modernPlaylistSongs(cookie: String, pid: String) async throws -> [Song] {
+        let token = cookie.split(separator: ";")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { $0.hasPrefix("kw_token=") }
+            .map { String($0.dropFirst("kw_token=".count)) } ?? ""
+        var headers = kuwoHeaders()
+        headers["Referer"] = "https://www.kuwo.cn/playlist_detail/\(pid)"
+        if !token.isEmpty { headers["csrf"] = token }
+        let url = "https://www.kuwo.cn/api/www/playlist/playListInfo?" + query([
+            ("pid", pid), ("pn", "1"), ("rn", "500"), ("httpsStatus", "1")
+        ])
+        let result = try await http.get(url, headers: headers, cookie: cookie)
+        guard let root = result.jsonObject,
+              let data = root["data"] as? [String: Any],
+              let list = data["musicList"] as? [[String: Any]] else {
+            throw ProviderError.empty
+        }
+        return list.compactMap { item in
+            let rid = string(item["rid"]).isEmpty ? string(item["musicrid"]) : string(item["rid"])
+            guard !rid.isEmpty else { return nil }
+            return Song(id: "kuwo:\(rid)", source: "kuwo", nativeID: rid,
+                        name: clean(string(item["name"])), artist: clean(string(item["artist"])),
+                        album: clean(string(item["album"])), cover: normalizeImage(string(item["pic"])),
+                        durationMS: int(item["duration"]) * 1000,
+                        albumID: string(item["albumid"]),
+                        link: "https://www.kuwo.cn/play_detail/\(rid)",
+                        extra: ["rid": rid])
+        }
     }
 
     func categories(cookie: String) async throws -> [PlaylistCategory] {

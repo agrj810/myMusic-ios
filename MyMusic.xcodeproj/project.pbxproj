@@ -124,6 +124,10 @@
 		F61728394A5B6C7D8E9F0011 /* VolumeNormalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12233445566778899AABBCCD /* VolumeNormalization.swift */; };
 		F8783FA5BC2548D155E3A324 /* KaraokeEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AE23967C3DA2A01F865E4A0 /* KaraokeEffects.swift */; };
 		FB7107A357B09ED4B8DB159B /* ImageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEB74D791F8800888A0C0D50 /* ImageStore.swift */; };
+		A9F4491DC7CA9E120285827D /* KaraokeFFT.swift in Sources */ = {isa = PBXBuildFile; fileRef = C95E8B7589C2A788C93C549C /* KaraokeFFT.swift */; };
+		459B44E837CA4F684E62A58B /* CenterExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 918FC2236E95781C5BBAE799 /* CenterExtractor.swift */; };
+		05351AFFA44C3190ED1D88FA /* KaraokeInstrumentalBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 755A8B97927D8971359EF97C /* KaraokeInstrumentalBuilder.swift */; };
+		1A764EF21690CFFB11E7991A /* InstrumentalSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 340C397493B52D9D17FD7DFE /* InstrumentalSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -272,6 +276,10 @@
 		F87526B54A5AE10023F10092 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyMusic/App/AppModel.swift; sourceTree = "<group>"; };
 		F92B4DB6B04AB0090A3ACB2B /* JooxProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = JooxProvider.swift; path = MyMusic/Core/Sources/JooxProvider.swift; sourceTree = "<group>"; };
 		FF3AF3113724FE6A3E8D1E34 /* PlaylistsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyMusic/UI/Playlists/PlaylistsView.swift; sourceTree = "<group>"; };
+		C95E8B7589C2A788C93C549C /* KaraokeFFT.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KaraokeFFT.swift; path = MyMusic/Core/Karaoke/KaraokeFFT.swift; sourceTree = SOURCE_ROOT; };
+		918FC2236E95781C5BBAE799 /* CenterExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CenterExtractor.swift; path = MyMusic/Core/Karaoke/CenterExtractor.swift; sourceTree = SOURCE_ROOT; };
+		755A8B97927D8971359EF97C /* KaraokeInstrumentalBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KaraokeInstrumentalBuilder.swift; path = MyMusic/Core/Karaoke/KaraokeInstrumentalBuilder.swift; sourceTree = SOURCE_ROOT; };
+		340C397493B52D9D17FD7DFE /* InstrumentalSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = InstrumentalSheet.swift; path = MyMusic/UI/Karaoke/InstrumentalSheet.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -807,6 +815,10 @@
 				49DF281BE7A8CBE6258852A5 /* DeviceIdentityStore.swift in Sources */,
 				6E6A969DA9328DD551E733E8 /* AutomixPlanner.swift in Sources */,
 				A1818C4B66F388E85F509AEB /* KaraokeMonitor.swift in Sources */,
+				A9F4491DC7CA9E120285827D /* KaraokeFFT.swift in Sources */,
+				459B44E837CA4F684E62A58B /* CenterExtractor.swift in Sources */,
+				05351AFFA44C3190ED1D88FA /* KaraokeInstrumentalBuilder.swift in Sources */,
+				1A764EF21690CFFB11E7991A /* InstrumentalSheet.swift in Sources */,
 				D9C1505549F1B08B3EF675C2 /* PlaylistBindingView.swift in Sources */,
 				0002A7D98C943E8534C4E75E /* AudioPlayer.swift in Sources */,
 				A926BA318C28B358EAC70E22 /* BottomChrome.swift in Sources */,
@@ -943,11 +955,11 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGN_ENTITLEMENTS = MyMusicWidget/MyMusicWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MyMusicWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				MARKETING_VERSION = 1.7.16;
+				MARKETING_VERSION = 1.7.17;
 				PRODUCT_BUNDLE_IDENTIFIER = com.github.mytv.music.ios.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -964,7 +976,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = MyMusic/Resources/MyMusic.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -981,7 +993,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.7.16;
+				MARKETING_VERSION = 1.7.17;
 				PRODUCT_BUNDLE_IDENTIFIER = com.github.mytv.music.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTS_MACCATALYST = NO;
@@ -999,7 +1011,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = MyMusic/Resources/MyMusic.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1016,7 +1028,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.7.16;
+				MARKETING_VERSION = 1.7.17;
 				PRODUCT_BUNDLE_IDENTIFIER = com.github.mytv.music.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTS_MACCATALYST = NO;
@@ -1034,11 +1046,11 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGN_ENTITLEMENTS = MyMusicWidget/MyMusicWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MyMusicWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				MARKETING_VERSION = 1.7.16;
+				MARKETING_VERSION = 1.7.17;
 				PRODUCT_BUNDLE_IDENTIFIER = com.github.mytv.music.ios.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;

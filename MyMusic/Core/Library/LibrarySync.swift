@@ -158,6 +158,8 @@ struct SyncLinkDTO: Codable, Hashable {
     var provider: String
     var id: String
     var cover: String = ""
+    /// 上游只有歌单；iOS 端多了榜单绑定，同步时带上，旧端会忽略。
+    var kind: String = "playlist"
     var bound: Bool { !provider.isEmpty && !id.isEmpty }
 }
 
@@ -767,7 +769,7 @@ final class LibrarySyncStore: ObservableObject {
                                 updatedAt: stamp(meta.playlistDates[playlist.id.uuidString]),
                                 tracks: playlist.songs.map { trackDTO($0, deviceName: deviceName) },
                                 link: playlist.link.map {
-                                    SyncLinkDTO(provider: $0.provider, id: $0.id, cover: $0.cover)
+                                    SyncLinkDTO(provider: $0.provider, id: $0.id, cover: $0.cover, kind: $0.kind)
                                 })
             } + meta.playlistTombstones.map { name, value in
                 SyncPlaylistDTO(id: LegacyTombstoneID.playlist(name), name: name,
@@ -1051,7 +1053,7 @@ extension LibraryStore {
                            songs: item.tracks.map(resolve),
                            createdAt: parse(item.createdAt),
                            link: item.link.map {
-                               PlaylistLink(provider: $0.provider, id: $0.id, cover: $0.cover)
+                               PlaylistLink(provider: $0.provider, id: $0.id, cover: $0.cover, kind: $0.kind)
                            })
         }
         applySync(
